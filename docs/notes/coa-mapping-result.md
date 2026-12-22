@@ -1,5 +1,10 @@
 # Result: mapping entity accounts to the group chart
 
+> **2026-12-22, later:** superseded for any threshold or accuracy statement
+> by `coa-mapping-result-2.md`. With sub-account numbers that no longer
+> carry the answer, the BM25 name rule beats Aito, and no threshold can be
+> proposed. This result stays as it was measured.
+
 **Run:** 51091628755, 2026-12-22, from commit 2f7a035, as pre-registered
 in `coa-mapping-preregistration.md`. Identical rates on
 ghcr.io/aitohq/aito v2.12.0 and v2.13.3; the calibration bins moved by one

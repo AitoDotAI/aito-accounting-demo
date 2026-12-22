@@ -61,9 +61,9 @@ def test_an_entity_customises_its_chart_and_says_which_accounts_are_its_own():
     assert customised and len(customised) < len(chart)
     for a in customised:
         # A sub-account an entity adds keeps its base account's group line and
-        # sits in the same two-digit group.
+        # stays in its parent's class.
         assert a["group_account"] == GROUP_MAPPING["fortnox_bas"][a["based_on"]]
-        assert a["account_number"][:2] == a["based_on"][:2]
+        assert a["account_number"][0] == a["based_on"][0]
 
 
 def test_the_same_entity_gets_the_same_chart():
@@ -90,3 +90,36 @@ def test_customised_names_vary_as_a_bookkeepers_do():
     phones = [a["name"] for a in mapping_history(per_system=30) if a["customised"] and a.get("based_on") == "6212"]
     assert not any(n.split()[-1] in ("AWS", "Azure", "Google", "Microsoft", "Atlassian") for n in phones)
     assert any("." in n.split()[0] for n in names)
+
+
+# ── Numbering that drifts as real charts do (pre-registration 2) ────
+
+def numbers_and_meanings(history):
+    from collections import defaultdict
+    meanings = defaultdict(set)
+    for r in history:
+        meanings[(r["system"], r["account_number"])].add(r["group_account"])
+    return meanings
+
+
+def test_sub_account_numbers_no_longer_carry_the_answer_across_entities():
+    # Before: 45 distinct numbers, each with one meaning everywhere.
+    meanings = numbers_and_meanings(mapping_history(per_system=30))
+
+    assert len(meanings) >= 150
+    reused = [k for k, groups in meanings.items() if len(groups) > 1]
+    assert len(reused) >= 10, "a number should mean different things in different entities"
+
+
+def test_a_sub_account_stays_in_its_parents_class():
+    for a in mapping_history(per_system=30):
+        if a["customised"]:
+            assert a["account_number"][0] == a["based_on"][0]
+
+
+def test_the_first_probe_keeps_its_sequential_numbering():
+    # docs/notes/coa-mapping-result.md was measured with numbers right after the parent.
+    chart = entity_chart("fortnox_bas", "SE-ENT-03", numbering="sequential")
+    for a in chart:
+        if a["customised"]:
+            assert 0 < int(a["account_number"]) - int(a["based_on"]) < 10

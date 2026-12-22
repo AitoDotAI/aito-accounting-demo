@@ -125,6 +125,18 @@ def _qualifiers(system: str, parent: str) -> list[str]:
     return GENERIC[0] if system == "fortnox_bas" else GENERIC[1]
 QUALIFIED_SHARE, ABBREVIATED_SHARE = 0.5, 0.2
 CUSTOMISED_PER_ENTITY = (3, 8)
+# How an entity numbers its own sub-accounts. "drift" (the default): each
+# entity picks free numbers its own way, mostly in the parent's hundred and
+# sometimes anywhere in the same class, so a number can mean different
+# things in different entities, as between real companies.
+# "sequential": the first free number after the parent, which is what
+# docs/notes/coa-mapping-result.md was measured with; there the number itself
+# carried the answer across entities.
+SAME_HUNDRED_SHARE = 0.7
+# Share of drift-numbered sub-accounts put on a standard number this entity
+# does not use: the same number then means one thing here and another in
+# the entities that keep the standard account.
+REUSE_SHARE = 0.25
 KEPT_SHARE = (0.75, 0.95)
 
 
@@ -153,7 +165,7 @@ def account_features(system: str, number: str, name: str) -> dict:
             "normal_balance": "credit" if _CREDIT[system](number) else "debit"}
 
 
-def entity_chart(system: str, entity_id: str) -> list[dict]:
+def entity_chart(system: str, entity_id: str, numbering: str = "drift") -> list[dict]:
     """An entity's chart: most base accounts, plus its own customisations."""
     rng = _rng(system, entity_id)
     base = base_chart(system)
@@ -162,27 +174,46 @@ def entity_chart(system: str, entity_id: str) -> list[dict]:
     chart = [{"entity_id": entity_id, **account_features(system, a["number"], a["name"]),
               "group_account": GROUP_MAPPING[system][a["number"]], "customised": False, "based_on": None}
              for a in kept]
-    used = {a["number"] for a in base}
+    # Numbers this entity already uses. A standard account the entity dropped
+    # is free to reuse for something else, as companies do (drift numbering);
+    # the sequential numbering keeps clear of every standard number.
+    used = {a["number"] for a in (base if numbering == "sequential" else kept)}
     bases = sorted(CUSTOMISATIONS[system])
     for _ in range(rng.randint(*CUSTOMISED_PER_ENTITY)):
         parent = rng.choice(bases)
         name = _vary(rng, _qualifiers(system, parent), rng.choice(CUSTOMISATIONS[system][parent]))
-        free = [str(int(parent) + d) for d in range(1, 10) if str(int(parent) + d) not in used]
-        if not free:
+        dropped = sorted(a["number"] for a in base if a["number"] not in used and a["number"][0] == parent[0])
+        if numbering == "drift" and dropped and rng.random() < REUSE_SHARE:
+            number = rng.choice(dropped)
+        else:
+            number = _sub_account_number(rng, parent, used, numbering)
+        if number is None:
             continue
-        number = free[0]
         used.add(number)
         chart.append({"entity_id": entity_id, **account_features(system, number, name),
                       "group_account": GROUP_MAPPING[system][parent], "customised": True, "based_on": parent})
     return sorted(chart, key=lambda a: a["account_number"])
 
 
-def mapping_history(per_system: int = 12, held_out: set[str] = frozenset()) -> list[dict]:
+def _sub_account_number(rng: random.Random, parent: str, used: set[str], numbering: str) -> str | None:
+    if numbering == "sequential":
+        free = [str(int(parent) + d) for d in range(1, 10) if str(int(parent) + d) not in used]
+        return free[0] if free else None
+    if numbering != "drift":
+        raise ValueError(f"numbering must be 'drift' or 'sequential', got {numbering!r}")
+    base = int(parent)
+    span = (base // 100 * 100, 100) if rng.random() < SAME_HUNDRED_SHARE else (base // 1000 * 1000, 1000)
+    free = [str(n) for n in range(span[0], span[0] + span[1]) if str(n) not in used]
+    return rng.choice(free) if free else None
+
+
+def mapping_history(per_system: int = 12, held_out: set[str] = frozenset(),
+                    numbering: str = "drift") -> list[dict]:
     """The firm's already-mapped entities, without the held-out ones."""
     rows = []
     for system, (country, _) in SYSTEMS.items():
         for i in range(per_system):
             entity_id = f"{country}-ENT-{i:02d}"
             if entity_id not in held_out:
-                rows.extend(entity_chart(system, entity_id))
+                rows.extend(entity_chart(system, entity_id, numbering))
     return rows
