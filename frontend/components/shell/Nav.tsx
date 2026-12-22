@@ -39,6 +39,7 @@ const NAV_ITEMS: { section: string; developerOnly?: boolean; items: NavItem[] }[
   ]},
   { section: "CFO office", items: [
     { href: "/cfo", label: "Spend: why it moved" },
+    { href: "/cfo/group", label: "Group: intercompany" },
   ]},
   { section: "Governance", items: [
     { href: "/rulemining", label: "1 · Discover patterns" },

@@ -63,6 +63,8 @@ Each step labels what kind of answer it is.
      invoices to say". In the fixture the median tenant has 6 invoices a
      month and 20% of tenant-months reach 20. So small tenants mostly get
      the euro column alone, which is the honest answer for them.
+     **Decided by Antti, 2026-12-22** (relayed by the CPO session): the
+     20-invoice floor stands.
 4. **The lines behind it.** Clicking a driver lists its invoices for the
    month. The anomaly view is reused, so each flagged line carries its
    `$why`. A line a person has corrected shows the correction and no
@@ -83,7 +85,9 @@ decision and are out of scope here. As built (`src/assistant_modes.py`):
 - **person:** likely duplicates, and flags that are not about the account;
 - **quiet:** under 0.50, and lines a person has corrected.
 
-The page shows the bars from the payload and each line's reason on hover.
+The page shows the bars from the payload and each line's reason on hover. **Decided by Antti, 2026-12-22** (relayed by the CPO
+session): reading the existing 0.85 and 0.50 bars as the act and propose
+levels stands.
 
 The page works for every tenant from the existing tenant switcher. It
 needs no per-tenant setup.

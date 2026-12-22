@@ -149,10 +149,12 @@ def _pair(sales, purchases, group, kind, seller, buyer, month, amount, names) ->
     seller_text = (f"Konsernipalvelut {month[5:]}/{month[:4]}" if kind == "fee"
                    else f"Tavaraerä, tilaus {order}")
     unreferenced = rng.random() < ASSUMPTIONS["unreferenced_share"]["value"]
-    sales.append({"ic_reference": reference, "kind": kind, "seller": seller, "buyer": buyer,
+    sales.append({"ic_reference": reference, "group_id": group["group_id"], "kind": kind,
+                  "seller": seller, "buyer": buyer,
                   "month": month, "amount": round(amount, 2), "booked": issued.isoformat(),
                   "description": seller_text})
-    purchases.append({"purchase_id": f"{reference}-B", "kind": kind, "seller": seller, "buyer": buyer,
+    purchases.append({"purchase_id": f"{reference}-B", "group_id": group["group_id"], "kind": kind,
+                      "seller": seller, "buyer": buyer,
                       "amount": round(buyer_amount, 2), "booked": booked.isoformat(),
                       # Without the seller's reference the buyer's line is only its own text,
                       # amount and date; `true_reference` is kept for measuring, never matched on.
@@ -180,6 +182,13 @@ def _clerk_text(rng, kind, seller_name, month, order) -> str:
         i = rng.randrange(1, len(text) - 2)
         text = text[:i] + text[i + 1:] if rng.random() < 0.5 else text[:i] + text[i + 1] + text[i] + text[i + 2:]
     return text
+
+
+def group_member_rows(groups: list[dict]) -> list[dict]:
+    """Group membership as rows, one per member, for a table a view can read."""
+    return [{"group_id": g["group_id"], "customer_id": m,
+             "role": "parent" if m == g["parent"] else "subsidiary"}
+            for g in groups for m in g["members"]]
 
 
 def ic_pairs_table(sales: list[dict], purchases: list[dict], names: dict[str, str] | None = None) -> list[dict]:

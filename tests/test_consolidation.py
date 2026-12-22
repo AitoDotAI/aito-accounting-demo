@@ -257,3 +257,18 @@ def test_training_pairs_only_pair_a_purchase_with_sales_to_its_own_buyer():
     referenced = sum(1 for p in purchases if p["ic_reference"])
 
     assert len(rows) / referenced <= 3.5
+
+
+def test_every_line_carries_its_group_so_a_view_can_read_one_group():
+    sales, purchases = intercompany_pairs(GROUP, REVENUE)
+
+    assert {s["group_id"] for s in sales} == {p["group_id"] for p in purchases} == {"GRP-Tähti"}
+
+
+def test_group_membership_is_one_row_per_member_with_its_role():
+    from data.groups_model import group_member_rows
+    rows = group_member_rows([GROUP])
+
+    assert rows == [{"group_id": "GRP-Tähti", "customer_id": "CUST-0000", "role": "parent"},
+                    {"group_id": "GRP-Tähti", "customer_id": "CUST-0001", "role": "subsidiary"},
+                    {"group_id": "GRP-Tähti", "customer_id": "CUST-0002", "role": "subsidiary"}]

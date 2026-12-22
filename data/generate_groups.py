@@ -18,7 +18,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from data.books_model import CAPEX_ACCOUNT  # noqa: E402
-from data.groups_model import GROUP_TURNOVER_SHARE, form_groups, ic_pairs_table, intercompany_pairs  # noqa: E402
+from data.groups_model import (  # noqa: E402
+    GROUP_TURNOVER_SHARE, form_groups, group_member_rows, ic_pairs_table, intercompany_pairs)
 from src.consolidation import consolidate  # noqa: E402
 
 DATA = Path(__file__).resolve().parent
@@ -48,7 +49,8 @@ def main() -> int:
         purchases += p
 
     pairs = ic_pairs_table(sales, purchases, names)
-    for name, rows in (("groups", groups), ("intercompany_sales", sales), ("intercompany_purchases", purchases),
+    for name, rows in (("groups", groups), ("ic_group_members", group_member_rows(groups)),
+                       ("intercompany_sales", sales), ("intercompany_purchases", purchases),
                        ("ic_pairs", pairs)):
         with open(BOOKS / f"{name}.json", "w") as f:
             json.dump(rows, f, ensure_ascii=False)
