@@ -45,3 +45,12 @@ Retrieved 2026-12-22 with the queries in
 `https://pxdata.stat.fi/PxWeb/api/v1/fi/StatFin/<table>.px`). The tables
 were last updated 2026-11-30 (klv, plv) and 2026-12-10 (rlv, tlv). Same
 license and attribution as above.
+
+## `statfin_13w9_group_companies.csv`
+
+Statistics Finland, *Konserniyritykset (oikeudellinen yksikkö)*, StatFin
+table 13w9: companies, turnover and staff, all and group members, 2024,
+for all industries (SSS) and sections C, F, G, H, J, M. Retrieved
+2026-12-22 with `statfin_13w9_query.json` (table updated 2025-12-19).
+Used for how much of a population sits in groups (ADR 0036). Same license
+and attribution as above.
