@@ -35,7 +35,9 @@ def test_the_month_is_scoped_to_the_tenant_with_on():
     where = client.queries[0]["where"]
     assert where == {"$on": [
         {"invoice_date": {"$gte": "2026-03-01", "$lt": "2026-04-01"}},
-        {"customer_id": TENANT},
+        # Booked invoices only, like the sums: pending ones would dilute the
+        # month (probe: lift 9.2 -> 3.5 with 60 pending rows in it).
+        {"customer_id": TENANT, "routed": True},
     ]}
     assert client.queries[0]["relate"] == ["vendor"]
 

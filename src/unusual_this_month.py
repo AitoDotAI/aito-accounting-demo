@@ -38,7 +38,12 @@ def unusual_this_month(client, customer_id: str, month: str, field: str,
 
     response = client.query({
         "from": "invoices",
-        "where": {"$on": [month_range(month), {"customer_id": customer_id}]},
+        # The scope is the tenant's BOOKED invoices, as in the euro sums: a
+        # pending invoice is not in the books, and the generator dates them
+        # all in the last weeks, so counting them dilutes those months
+        # (probe-relate-month.yml: 9.2 -> 3.5). Two conditions in the scope
+        # are verified by the same probe.
+        "where": {"$on": [month_range(month), {"customer_id": customer_id, "routed": True}]},
         "relate": [field],
         "select": ["related", "lift", "fs"],
         "orderBy": "lift",

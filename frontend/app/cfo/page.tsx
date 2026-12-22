@@ -36,7 +36,7 @@ const PANEL: AitoPanelConfig = {
   query: JSON.stringify(
     {
       from: "invoices",
-      where: { $on: [{ invoice_date: { $gte: "2026-03-01", $lt: "2026-04-01" } }, { customer_id: "CUST-0000" }] },
+      where: { $on: [{ invoice_date: { $gte: "2026-03-01", $lt: "2026-04-01" } }, { customer_id: "CUST-0000", routed: true }] },
       relate: ["vendor"],
       select: ["related", "lift", "fs"],
     },
@@ -66,6 +66,7 @@ interface Report {
   forecast: { method: string; months: { month: string; point: number; low: number; high: number }[]; reason?: string };
   drivers: Record<DriverField, DriverSet>;
   duplicates_at_stake: number;
+  pending: { invoices: number; amount: number };
   error?: string;
 }
 interface Flag { title: string; description: string; why: WhyFactor[]; why_value: string | null; why_p: number | null }
@@ -150,22 +151,27 @@ export default function CfoPage() {
           <div className="metrics">
             <div className="metric highlight">
               <div className="metric-label">Operating spend</div>
-              <div className="metric-value">{s ? fmtAmount(s.spend) : "--"}</div>
+              <div className="metric-value" style={{ whiteSpace: "nowrap", fontSize: 22 }}>{s ? fmtAmount(s.spend) : "--"}</div>
             </div>
             <div className="metric">
               <div className="metric-label">vs {s?.previous_month.month ?? "last month"}</div>
-              <div className="metric-value">{s ? signed(s.previous_month.change) : "--"}</div>
+              <div className="metric-value" style={{ whiteSpace: "nowrap", fontSize: 22 }}>{s ? signed(s.previous_month.change) : "--"}</div>
             </div>
             <div className="metric">
               <div className="metric-label">vs {s?.year_earlier.month ?? "a year earlier"}</div>
-              <div className="metric-value">{s ? signed(s.year_earlier.change) : "--"}</div>
+              <div className="metric-value" style={{ whiteSpace: "nowrap", fontSize: 22 }}>{s ? signed(s.year_earlier.change) : "--"}</div>
             </div>
             <div className="metric">
               <div className="metric-label">Capex (account 1600, not spend)</div>
-              <div className="metric-value">{s ? fmtAmount(s.capex) : "--"}</div>
+              <div className="metric-value" style={{ whiteSpace: "nowrap", fontSize: 22 }}>{s ? fmtAmount(s.capex) : "--"}</div>
             </div>
           </div>
-          <div style={KIND_STYLE}>Sums of the tenant&apos;s invoices. Revenue, margin and cash are not in this data.</div>
+          <div style={KIND_STYLE}>
+            Sums of the tenant&apos;s booked invoices. Revenue, margin and cash are not in this data.
+            {report?.pending && report.pending.invoices > 0 && (
+              <> {report.pending.invoices} invoices ({fmtAmount(report.pending.amount)}) are waiting for coding and are not in spend yet.</>
+            )}
+          </div>
 
           {/* 2. Where it is heading */}
           <div className="card">
@@ -211,7 +217,8 @@ export default function CfoPage() {
               </span>
             </div>
             <div style={{ padding: "8px 16px", ...KIND_STYLE }}>
-              Ranked by the euro change (a sum; the rows add up to the total).
+              Ranked by the euro change, a sum: all {FIELD_LABELS[field].toLowerCase()}s together add up to the
+              month&apos;s change, and the {drivers?.rows.length ?? 8} largest are shown.
               &ldquo;Unusual&rdquo; is Aito <code>_relate</code>: how much more often this appears in this month
               than in the tenant&apos;s other months. It counts invoices, not euros.
             </div>
