@@ -1,0 +1,44 @@
+number,name
+1510,Kundfordringar
+1560,Kundfordringar hos koncernföretag
+1660,Kortfristiga fordringar hos koncernföretag
+1910,Kassa
+1930,Företagskonto
+2440,Leverantörsskulder
+2460,Leverantörsskulder till koncernföretag
+2610,"Utgående moms, 25 %"
+2640,Ingående moms
+2710,Personalskatt
+2731,Avräkning lagstadgade sociala avgifter
+3001,"Försäljning inom Sverige, 25 % moms"
+3002,"Försäljning inom Sverige, 12 % moms"
+3004,"Försäljning inom Sverige, momsfri"
+3106,"Försäljning varor till annat EU-land, momspliktig"
+3540,Faktureringsavgifter
+3562,Fakturerade kostnader till dotterföretag
+3740,Öres- och kronutjämning
+4010,Inköp av handelsvaror i Sverige
+4600,"Inköp av tjänster, underentreprenader och legoarbeten i Sverige (gruppkonto)"
+5010,Lokalhyra
+5060,Städning och renhållning
+5090,Övriga lokalkostnader
+5410,Förbrukningsinventarier
+5460,Förbrukningsmaterial
+5800,Resekostnader (gruppkonto)
+5910,Annonsering
+6071,"Representation, avdragsgill"
+6110,Kontorsmateriel
+6212,Mobiltelefon
+6230,Datakommunikation
+6250,Porto
+6310,Företagsförsäkringar
+6530,Redovisningstjänster
+6540,IT-tjänster
+6550,Konsultarvoden
+6570,Bankkostnader
+7010,Löner till kollektivanställda
+7210,Löner till tjänstemän
+7510,"Arbetsgivaravgifter 31,42 %"
+7830,Avskrivningar på maskiner respektive inventarier
+8310,Ränteintäkter från omsättningstillgångar
+8410,Räntekostnader för långfristiga skulder
