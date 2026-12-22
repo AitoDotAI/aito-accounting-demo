@@ -74,7 +74,16 @@ Each step labels what kind of answer it is.
 An optional sixth panel, *what an assistant would do*, maps each flagged
 line to act / propose / ask a person / stay quiet. It uses the
 confidence thresholds the demo already has. New thresholds are a product
-decision and are out of scope here.
+decision and are out of scope here. As built (`src/assistant_modes.py`):
+
+- **act:** an account mismatch where Aito's expected account is at or
+  above Form Fill's GL auto-fill bar (0.85);
+- **propose:** the same between Invoice Processing's review bar (0.50) and
+  0.85;
+- **person:** likely duplicates, and flags that are not about the account;
+- **quiet:** under 0.50, and lines a person has corrected.
+
+The page shows the bars from the payload and each line's reason on hover.
 
 The page works for every tenant from the existing tenant switcher. It
 needs no per-tenant setup.
