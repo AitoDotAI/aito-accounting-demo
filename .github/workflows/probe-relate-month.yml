@@ -1,0 +1,49 @@
+name: Probe _relate on one tenant's month
+
+# ADR 0033: before the CFO view builds on it, check how "this month, given
+# this tenant" is written for `_relate`. Manual only (workflow_dispatch):
+# never runs on a push or a pull request. The engine is the public image as
+# a SERVICE CONTAINER on the runner's own loopback, with auth off; the rows
+# are synthetic; no repository secret is used. The probe script refuses any
+# non-loopback URL. Pattern copied from aito-shopify's probe-in-operator.yml.
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    name: _relate month probe (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # v2.12.0 is what the shared instance runs; v2.13.3 is the newest
+        # tag the aito-shopify probe found on 22.12.2026.
+        image: ["ghcr.io/aitohq/aito:v2.12.0", "ghcr.io/aitohq/aito:v2.13.3"]
+    services:
+      aito:
+        image: ${{ matrix.image }}
+        env:
+          AITO_DISABLE_AUTH: 'true'
+        ports:
+          - 19851:9005
+        options: --memory 1500m
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Wait for the engine (bounded)
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:19851/api/v2/schema >/dev/null 2>&1; then echo "engine up after $i tries"; exit 0; fi
+            sleep 2
+          done
+          echo "engine did not come up in 120 s" >&2; docker ps -a >&2 || true; exit 1
+
+      - name: Run the probe
+        run: AITO_PROBE_URL=http://127.0.0.1:19851 python scripts/probe_relate_month.py
