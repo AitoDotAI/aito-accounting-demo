@@ -22,11 +22,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from data.books_model import generate_books, load_seasonality, load_statement_rows  # noqa: E402
+from data.books_model import COST_LINE, generate_books, load_seasonality, load_statement_rows  # noqa: E402
 
 DATA = Path(__file__).resolve().parent
 OUT = DATA / "books"
-TABLES = ("sales_invoices", "receipts", "payroll", "budgets")
+TABLES = ("sales_invoices", "receipts", "payroll", "budgets", "inventory")
 
 
 def main() -> int:
@@ -60,9 +60,12 @@ def acceptance(books: dict, purchases: list[dict]) -> dict:
     revenue, cost = defaultdict(float), defaultdict(float)
     for s in books["sales_invoices"]:
         revenue[s["invoice_date"][:7]] += s["amount"]
+    # Materials count as expensed on use (ADR 0035); the rest as invoiced.
     for p in purchases:
-        if p.get("routed", True) and p["gl_code"] != "1600":
+        if p.get("routed", True) and p["gl_code"] != "1600" and COST_LINE.get(p["gl_code"]) != "materials":
             cost[p["invoice_date"][:7]] += float(p["amount"])
+    for r in books["inventory"]:
+        cost[r["month"]] += r["materials_expensed"]
     for p in books["payroll"]:
         cost[p["date"][:7]] += p["amount"]
     months = sorted(revenue)
@@ -75,9 +78,15 @@ def acceptance(books: dict, purchases: list[dict]) -> dict:
     days = [(date.fromisoformat(paid[s["sale_id"]]) - date.fromisoformat(s["invoice_date"])).days
             for s in books["sales_invoices"] if s["sale_id"] in paid]
     profile = books["profile"]
+    monthly_margins = [100 * (revenue[m] - cost[m]) / revenue[m] for m in months]
+    rolling = [100 * (sum(revenue[m] for m in months[i - 2:i + 1]) - sum(cost[m] for m in months[i - 2:i + 1]))
+               / sum(revenue[m] for m in months[i - 2:i + 1]) for i in range(2, len(months))]
     return {"customer_id": profile["customer_id"], "tol": profile["tol"],
             "published": profile["ebitda_pct"], "margins": margins,
-            "days_to_collect": statistics.median(days)}
+            "days_to_collect": statistics.median(days),
+            "monthly_spread": statistics.pstdev(monthly_margins),
+            "rolling_spread": statistics.pstdev(rolling),
+            "stock_raised": books["opening_balance"]["stock_raised_by"] > 0}
 
 
 def report(checks: list[dict]) -> int:
@@ -97,6 +106,11 @@ def report(checks: list[dict]) -> int:
     for c in failures:
         print(f"  FAIL {c['customer_id']} {c['tol']}: margins {[round(m, 2) for m in c['margins']]} "
               f"vs {c['published']}, days to collect {c['days_to_collect']}")
+    spreads = sorted(c["monthly_spread"] for c in checks)
+    rolling = sorted(c["rolling_spread"] for c in checks)
+    print(f"  monthly EBITDA % spread (std): median {statistics.median(spreads):.1f} pp, "
+          f"rolling 3 months {statistics.median(rolling):.1f} pp")
+    print(f"  opening stock raised above the industry's days for {sum(c['stock_raised'] for c in checks)} tenants")
     print("  acceptance:", "PASS" if not failures else f"{len(failures)} failures")
     return 1 if failures else 0
 

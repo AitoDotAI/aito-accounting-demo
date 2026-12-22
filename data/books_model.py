@@ -94,13 +94,20 @@ def rng_for(customer_id: str, stream: str) -> random.Random:
     return random.Random(int(digest[:16], 16))
 
 
+TEXT_COLUMNS = {"year", "tol", "industry", "size_class"}
+
+
+def _number(value: str) -> float | None:
+    # A blank cell is a figure the table does not publish (confidentiality).
+    return float(value) if value != "" else None
+
+
 def load_statement_rows(path: Path = STATEMENTS_CSV) -> dict[tuple, dict]:
     rows = {}
     with open(path, newline="") as f:
         for row in csv.DictReader(f):
             rows[(row["tol"], row["size_class"], row["year"])] = {
-                k: (float(v) if k.endswith("_pct") or k.endswith("_turnover") else v)
-                for k, v in row.items()}
+                k: _number(v) if k not in TEXT_COLUMNS else v for k, v in row.items()}
     return rows
 
 
@@ -167,6 +174,7 @@ def generate_books(customer: dict, purchases: list[dict], statements: dict, seas
     first_costs = bought[first] + sum(p["amount"] for p in payroll if p["date"][:7] == first)
     year_one_revenue = sum(revenue[m] for m in years[0])
     target = DAYS_TO_COLLECT["M" if industry.tol.startswith("M") else "default"]
+    inventory, opening_stock, stock_raised = _inventory(cid, booked, years, revenue, row)
     receivables = year_one_revenue / 365 * target
     financial_assets = row["financial_assets_pct_of_turnover"] / 100 * year_one_revenue
     opening = {
@@ -175,15 +183,59 @@ def generate_books(customer: dict, purchases: list[dict], statements: dict, seas
         # never under one month of costs.
         "cash": round(max(financial_assets - receivables, first_costs), 2),
         "basis": "financial assets % of turnover (StatFin 13vx) less typical receivables",
+        "stock": opening_stock,
+        # Raised above the industry's days of stock where purchase timing
+        # would otherwise take stock below zero; recorded, not hidden.
+        "stock_raised_by": stock_raised,
     }
     profile = {
         "customer_id": cid, "tol": industry.tol, "industry": row["industry"],
         "size_class": industry.size_class, "year": industry.year, "source": STATEMENTS_SOURCE,
         "purchase_pct": round(purchase_pct, 1), "personnel_pct": round(personnel_pct, 1),
         "personnel_pct_published": row["personnel_pct"], "ebitda_pct": row["ebitda_pct"],
+        "inventory_days": row["inventory_days_of_materials"] or 0.0,
     }
     return {"profile": profile, "sales_invoices": sales, "receipts": receipts,
-            "payroll": payroll, "budgets": budgets, "opening_balance": opening}
+            "payroll": payroll, "budgets": budgets, "inventory": inventory,
+            "opening_balance": opening}
+
+
+def _inventory(cid, booked, years, revenue, row):
+    """Materials go into stock and are expensed as goods are sold (ADR 0035).
+
+    A month's materials expense is the year's materials purchases in
+    proportion to the month's revenue, so a year expenses what it bought and
+    a month expenses what it sold, however lumpy the buying. Opening stock is
+    the industry's days of stock (13vx inventories over materials use),
+    raised where purchase timing would take stock below zero.
+    """
+    bought = defaultdict(int)
+    for p in booked:
+        if COST_LINE.get(p["gl_code"]) == "materials":
+            bought[p["invoice_date"][:7]] += round(float(p["amount"]) * 100)
+    expensed = {}
+    for year in years:
+        year_cents = sum(bought[m] for m in year)
+        year_revenue = sum(revenue[m] for m in year)
+        shares = [round(year_cents * revenue[m] / year_revenue) for m in year]
+        shares[-1] += year_cents - sum(shares)          # the year expenses exactly what it bought
+        expensed.update(zip(year, shares))
+    days = row["inventory_days_of_materials"] or 0.0
+    opening = round(days / 365 * sum(bought[m] for m in years[0]))
+    lowest, stock = 0, 0
+    for year in years:
+        for m in year:
+            stock += bought[m] - expensed[m]
+            lowest = min(lowest, stock)
+    raised = -lowest if opening + lowest < 0 else 0
+    stock = opening + raised
+    rows = []
+    for year in years:
+        for m in year:
+            stock += bought[m] - expensed[m]
+            rows.append({"customer_id": cid, "month": m, "materials_purchased": bought[m] / 100,
+                         "materials_expensed": expensed[m] / 100, "closing_stock": stock / 100})
+    return rows, (opening + raised) / 100, raised / 100
 
 
 def _monthly_revenue(cid, tier, industry, seasonality, years, bought, purchase_pct):

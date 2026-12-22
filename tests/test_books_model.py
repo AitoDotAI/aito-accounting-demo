@@ -223,3 +223,83 @@ def test_a_short_last_year_still_lands_on_the_published_margin():
 
     for year, margin in ebitda_by_year(books, bought).items():
         assert abs(margin - books["profile"]["ebitda_pct"]) <= 1.5, (year, margin)
+
+
+# ── Inventory: materials expensed on use (ADR 0035) ─────────────────
+
+def lumpy_purchases(customer_id):
+    """Materials bought in two big lots a year; services and other costs monthly."""
+    out = purchases(customer_id)
+    out = [p for p in out if p["gl_code"] != "4400"]
+    for i, ym in enumerate(("2024-06", "2024-12", "2025-06", "2025-12")):
+        out.append({"invoice_id": f"{customer_id}-lot-{i}", "customer_id": customer_id,
+                    "invoice_date": f"{ym}-10", "amount": 180_000.0, "gl_code": "4400", "routed": True})
+    return out
+
+
+def test_a_years_materials_expense_is_that_years_materials_purchases():
+    cid = "CUST-9320"
+    books = generate_books(tenant("Kemi Retail Oy", cid=cid), lumpy_purchases(cid), STATEMENTS, SEASONALITY)
+    for start, end in (("2024-05", "2025-05"), ("2025-05", "2026-05")):
+        rows = [r for r in books["inventory"] if start <= r["month"] < end]
+        assert round(sum(r["materials_expensed"] for r in rows), 2) == \
+               round(sum(r["materials_purchased"] for r in rows), 2)
+
+
+def test_materials_are_expensed_as_goods_are_sold_not_as_they_are_bought():
+    cid = "CUST-9321"
+    books = generate_books(tenant("Kemi Retail Oy", cid=cid), lumpy_purchases(cid), STATEMENTS, SEASONALITY)
+    revenue = monthly(books["sales_invoices"])
+    ratios = [r["materials_expensed"] / revenue[r["month"]] for r in books["inventory"]
+              if "2024-05" <= r["month"] < "2025-05"]
+
+    assert max(ratios) - min(ratios) < 1e-6
+
+
+def test_stock_is_never_negative_and_adds_up():
+    cid = "CUST-9322"
+    books = generate_books(tenant("Kemi Retail Oy", cid=cid), lumpy_purchases(cid), STATEMENTS, SEASONALITY)
+    stock = books["opening_balance"]["stock"]
+    for r in books["inventory"]:
+        stock = round(stock + r["materials_purchased"] - r["materials_expensed"], 2)
+        assert r["closing_stock"] == pytest.approx(stock, abs=0.01)
+        assert r["closing_stock"] >= 0
+
+
+def test_opening_stock_is_at_least_the_industrys_days_of_stock():
+    cid = "CUST-9323"
+    bought = lumpy_purchases(cid)
+    books = generate_books(tenant("Kemi Retail Oy", cid=cid), bought, STATEMENTS, SEASONALITY)
+    year_one = sum(p["amount"] for p in bought if p["gl_code"] == "4400" and p["invoice_date"] < "2025-05")
+    days = books["profile"]["inventory_days"]
+
+    assert books["opening_balance"]["stock"] >= days / 365 * year_one - 0.01
+
+
+def test_expensing_on_use_steadies_the_monthly_margin():
+    cid = "CUST-9324"
+    bought = lumpy_purchases(cid)
+    books = generate_books(tenant("Kemi Retail Oy", cid=cid), bought, STATEMENTS, SEASONALITY)
+    revenue, payroll = monthly(books["sales_invoices"]), monthly(books["payroll"], date="date")
+    other = monthly([p for p in bought if p["gl_code"] != "4400"])
+    materials_bought = monthly([p for p in bought if p["gl_code"] == "4400"])
+    used = {r["month"]: r["materials_expensed"] for r in books["inventory"]}
+
+    def spread(materials):
+        return statistics.pstdev([100 * (revenue[m] - materials.get(m, 0) - other[m] - payroll[m]) / revenue[m]
+                                  for m in sorted(revenue)])
+
+    assert spread(used) < spread(materials_bought) / 3
+
+
+def test_stock_bought_only_at_year_end_raises_the_opening_stock_and_says_so():
+    # Sales start in May but the year's materials arrive in April: without
+    # more opening stock, stock would be negative all year.
+    cid = "CUST-9325"
+    bought = [p for p in purchases(cid) if p["gl_code"] != "4400"] + [
+        {"invoice_id": f"{cid}-lot-{y}", "customer_id": cid, "invoice_date": f"{y}-04-20",
+         "amount": 360_000.0, "gl_code": "4400", "routed": True} for y in (2025, 2026)]
+    books = generate_books(tenant("Kemi Retail Oy", cid=cid), bought, STATEMENTS, SEASONALITY)
+
+    assert all(r["closing_stock"] >= 0 for r in books["inventory"])
+    assert books["opening_balance"]["stock_raised_by"] > 0

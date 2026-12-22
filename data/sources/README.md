@@ -20,6 +20,9 @@ https://pxdata.stat.fi/PxWeb/pxweb/fi/StatFin/StatFin__yrti/13vx.px
   turnover (*liikevaihto*), as a positive percentage. `ebitda_pct` is the
   published *Käyttökate-%* as is. `financial_assets_pct_of_turnover` is
   *Rahoitusomaisuus yhteensä* divided by turnover.
+  `inventory_days_of_materials` is *Vaihto-omaisuus yhteensä* divided by
+  *Aine- ja tarvikekäyttö*, times 365 (ADR 0035). It includes work in
+  progress, so service rows read high.
 - Industry C (manufacturing) has no 2024 rows, and M69 SME has none for 2024,
   in the published table.
 - License: StatFin open data, CC BY 4.0. Attribution: Tilastokeskus,
