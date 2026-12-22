@@ -8,10 +8,16 @@ name: Probe _relate on one tenant's month
 # non-loopback URL. Pattern copied from aito-shopify's probe-in-operator.yml.
 on:
   workflow_dispatch:
+    inputs:
+      probe:
+        description: Which probe script to run (scripts/probe_<name>.py)
+        type: choice
+        options: [relate_month, ic_matching]
+        default: relate_month
 
 jobs:
   probe:
-    name: _relate month probe (${{ matrix.image }})
+    name: ${{ inputs.probe }} probe (${{ matrix.image }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -46,4 +52,4 @@ jobs:
           echo "engine did not come up in 120 s" >&2; docker ps -a >&2 || true; exit 1
 
       - name: Run the probe
-        run: AITO_PROBE_URL=http://127.0.0.1:19851 python scripts/probe_relate_month.py
+        run: AITO_PROBE_URL=http://127.0.0.1:19851 python scripts/probe_${{ inputs.probe }}.py
