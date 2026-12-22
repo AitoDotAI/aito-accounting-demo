@@ -1,0 +1,107 @@
+"""The CFO view for one tenant and month: the payload behind /cfo (ADR 0033).
+
+Puts together the arithmetic (src/spend_report.py), Aito's `_relate` lift
+(src/unusual_this_month.py) and the line checks (src/cfo_lines.py). Each
+step's `kind` tells the page what sort of answer it is showing, so a sum is
+never dressed as a prediction.
+"""
+
+from src.anomaly_service import scan_invoice
+from src.cfo_lines import at_stake, check_lines, likely_duplicates, lines_behind, overridden_invoice_ids
+from src.spend_report import (
+    forecast_range,
+    month_comparison,
+    month_of,
+    monthly_spend,
+    spend_drivers,
+)
+from src.unusual_this_month import unusual_this_month
+
+# The fields a change is split by: account, vendor and cost centre.
+DRIVER_FIELDS = ("gl_code", "vendor", "cost_centre")
+TOP_DRIVERS = 8
+# More than the largest tenant holds (16,000 in the fixture).
+MAX_TENANT_INVOICES = 50000
+INVOICE_FIELDS = ["invoice_id", "customer_id", "invoice_date", "amount", "gl_code",
+                  "vendor", "category", "cost_centre"]
+
+KINDS = {"spend": "sum", "forecast": "arithmetic", "drivers": "sum",
+         "unusual": "aito_relate", "lines": "aito_predict"}
+
+
+def tenant_invoices(client, customer_id: str) -> list[dict]:
+    """Every invoice of the tenant, with the fields the report reads.
+
+    Raises when the answer is cut short: a sum over part of a month is a
+    wrong number, not an approximate one.
+    """
+    result = client.query({"from": "invoices", "where": {"customer_id": customer_id},
+                           "select": INVOICE_FIELDS, "limit": MAX_TENANT_INVOICES})
+    hits = result.get("hits", [])
+    total = result.get("total", len(hits))
+    if total > len(hits):
+        raise RuntimeError(f"invoices for {customer_id}: {total} exist, "
+                           f"{len(hits)} returned at limit={MAX_TENANT_INVOICES}")
+    return hits
+
+
+def build_report(client, customer_id: str, month: str | None = None,
+                 invoices: list[dict] | None = None) -> dict:
+    """Steps 1-3 for `month` (default: the tenant's latest month)."""
+    invoices = tenant_invoices(client, customer_id) if invoices is None else invoices
+    months = monthly_spend(invoices)
+    available = list(months)
+    if not available:
+        return {"customer_id": customer_id, "month": None, "months_available": [], "kinds": KINDS}
+    month = month or available[-1]
+    if month not in months:
+        raise ValueError(f"{customer_id} has no invoices in {month}; "
+                         f"months with invoices run {available[0]}..{available[-1]}")
+
+    comparison = month_comparison(months, month)
+    drivers = {}
+    for field in DRIVER_FIELDS:
+        unusual = unusual_this_month(client, customer_id, month, field, comparison["invoices"])
+        rows = spend_drivers(invoices, month, field)[:TOP_DRIVERS]
+        for row in rows:
+            row["unusual"] = unusual["lifts"].get(row["key"])
+        drivers[field] = {"rows": rows, "too_few_invoices": unusual["too_few_invoices"],
+                          "min_invoices": unusual["min_invoices"]}
+
+    month_lines = [inv for inv in invoices if month_of(inv) == month]
+    duplicates = likely_duplicates(month_lines)
+    return {
+        "customer_id": customer_id,
+        "month": month,
+        "months_available": available,
+        "kinds": KINDS,
+        "spend": comparison,
+        "history": [{"month": m, **totals} for m, totals in months.items() if m <= month],
+        "forecast": forecast_range({m: t for m, t in months.items() if m <= month}, month),
+        "drivers": drivers,
+        "duplicates": duplicates,
+        "duplicates_at_stake": round(sum(d["extra"] for d in duplicates), 2),
+    }
+
+
+def driver_lines(client, customer_id: str, month: str, field: str, key: str,
+                 invoices: list[dict] | None = None) -> dict:
+    """Step 4-5 for one driver: its lines, each checked, and the euros at stake."""
+    if field not in DRIVER_FIELDS:
+        raise ValueError(f"not a driver field: {field!r}; expected one of {DRIVER_FIELDS}")
+    invoices = tenant_invoices(client, customer_id) if invoices is None else invoices
+    lines = lines_behind(invoices, month, field, key)
+    overridden = overridden_invoice_ids(client, customer_id)
+
+    def scan(inv: dict) -> dict | None:
+        flag = scan_invoice(client, inv)
+        return flag.to_dict() if flag is not None else None
+
+    checked = check_lines(lines, overridden, scan)
+    duplicates = likely_duplicates(lines)
+    return {
+        "customer_id": customer_id, "month": month, "field": field, "key": key,
+        "lines": checked, "checked": len(checked), "total_lines": len(lines),
+        "duplicates": duplicates,
+        "at_stake": at_stake(checked, duplicates),
+    }

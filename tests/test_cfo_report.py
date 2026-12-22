@@ -1,0 +1,115 @@
+"""The CFO view's payload for one tenant and month (ADR 0033).
+
+Uses a fake client: the arithmetic is tested in test_spend_report.py and
+the `_relate` shape in test_unusual_this_month.py. This file checks how
+they are put together, and that the planted effect in a test fixture is
+found by both columns.
+"""
+
+import pytest
+
+from src.cfo_report import build_report, driver_lines, tenant_invoices
+
+TENANT = "CUST-9200"
+REGULARS = ["Kesko Oyj", "Telia Finland Oyj", "Fazer Oy", "Elisa Oyj"]
+
+
+def history():
+    """A tenant with 30 invoices a month for 24 months. In 2026-03 (a test-only
+    planted effect) a new vendor appears and bills 8 large invoices."""
+    rows, n = [], 0
+    year, month = 2024, 5
+    for _ in range(24):
+        ym = f"{year}-{month:02d}"
+        for i in range(30):
+            vendor = REGULARS[i % len(REGULARS)]
+            rows.append({"invoice_id": f"INV-{n}", "customer_id": TENANT, "vendor": vendor,
+                         "category": "supplies", "cost_centre": "CC-100", "gl_code": "4400",
+                         "amount": 100.0, "invoice_date": f"{ym}-{i % 28 + 1:02d}"})
+            n += 1
+        if ym == "2026-03":
+            for i in range(8):
+                rows.append({"invoice_id": f"INV-{n}", "customer_id": TENANT, "vendor": "Uusi Toimittaja Oy",
+                             "category": "services", "cost_centre": "CC-400", "gl_code": "5400",
+                             "amount": 2500.0, "invoice_date": f"{ym}-15"})
+                n += 1
+        month += 1
+        if month == 13:
+            year, month = year + 1, 1
+    return rows
+
+
+class FakeClient:
+    def __init__(self, rows, total=None):
+        self.rows = rows
+        self.total = total
+        self.relates = []
+
+    def query(self, body):
+        if "relate" in body:
+            self.relates.append(body)
+            field = body["relate"][0]
+            value = {"vendor": "Uusi Toimittaja Oy", "cost_centre": "CC-400", "gl_code": "5400"}[field]
+            return {"hits": [{"related": {field: value}, "lift": 7.5,
+                              "fs": {"f": 8.0, "fOnCondition": 8.0, "fCondition": 38.0, "n": 728.0}}]}
+        assert body["from"] == "invoices" and body["where"] == {"customer_id": TENANT}
+        return {"hits": self.rows, "total": self.total if self.total is not None else len(self.rows)}
+
+    def search(self, table, where, limit=10):
+        return {"hits": [], "total": 0}
+
+
+def test_a_truncated_invoice_fetch_fails_loudly():
+    with pytest.raises(RuntimeError):
+        tenant_invoices(FakeClient(history(), total=99999), TENANT)
+
+
+def test_the_report_defaults_to_the_latest_month():
+    report = build_report(FakeClient(history()), TENANT)
+
+    assert report["month"] == "2026-04"
+    assert report["months_available"][-1] == "2026-04"
+
+
+def test_the_planted_vendor_is_the_top_euro_driver_and_unusual():
+    report = build_report(FakeClient(history()), TENANT, "2026-03")
+
+    top = report["drivers"]["vendor"]["rows"][0]
+    assert top["key"] == "Uusi Toimittaja Oy"
+    assert top["change"] == 20000.0
+    assert top["unusual"]["lift"] > 1
+
+
+def test_drivers_without_a_lift_say_not_unusual():
+    report = build_report(FakeClient(history()), TENANT, "2026-03")
+
+    regular = next(r for r in report["drivers"]["vendor"]["rows"] if r["key"] == "Kesko Oyj")
+    assert regular["unusual"] is None
+
+
+def test_each_step_says_what_kind_of_answer_it_is():
+    report = build_report(FakeClient(history()), TENANT, "2026-03")
+
+    assert report["kinds"] == {
+        "spend": "sum", "forecast": "arithmetic", "drivers": "sum",
+        "unusual": "aito_relate", "lines": "aito_predict"}
+
+
+def test_a_small_tenant_month_has_no_lift_and_asks_aito_nothing():
+    rows = [r for r in history() if int(r["invoice_id"][4:]) % 5 == 0]  # 6 a month
+    client = FakeClient(rows)
+
+    report = build_report(client, TENANT, "2026-02")
+
+    assert report["drivers"]["vendor"]["too_few_invoices"] is True
+    assert client.relates == []
+
+
+def test_driver_lines_checks_and_prices_the_lines(monkeypatch):
+    monkeypatch.setattr("src.cfo_report.scan_invoice",
+                        lambda client, inv: type("Flag", (), {"to_dict": lambda self: {"why": ["e"]}})())
+    result = driver_lines(FakeClient(history()), TENANT, "2026-03", "vendor", "Uusi Toimittaja Oy")
+
+    assert len(result["lines"]) == 8
+    assert result["checked"] == 8
+    assert result["at_stake"]["euros"] == 20000.0
