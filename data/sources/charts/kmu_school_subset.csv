@@ -1,0 +1,43 @@
+number,name
+1000,Kasse
+1020,Bankguthaben
+1100,Forderungen aus Lieferungen und Leistungen (Debitoren)
+1176,Verrechnungssteuerguthaben
+1190,Sonstige kurzfristige Forderungen
+1200,Vorräte
+1480,Beteiligungen
+1520,"Büromaschinen, Informatik, Kommunikationstechnologie"
+2000,Verbindlichkeiten aus Lieferungen und Leistungen (Kreditoren)
+2200,Umsatzsteuer
+2201,Abrechnungskonto MWST
+2208,Direkte Steuern
+2210,Übrige kurzfristige Verbindlichkeiten (unverzinslich)
+2270,Sozialversicherungen und Vorsorgeeinrichtungen
+2300,Passive Rechnungsabgrenzungen
+3000,Produktionserlöse
+3200,Handelserlöse
+3400,Dienstleistungserlöse
+3600,Übrige Erlöse aus Lieferungen und Leistungen
+3800,Erlösminderungen
+4000,Materialaufwand Produktion
+4200,Handelswarenaufwand
+4400,Aufwand für bezogene Dienstleistungen
+5000,Lohnaufwand
+5700,Sozialversicherungsaufwand
+5800,Übriger Personalaufwand
+5900,Leistungen Dritter
+6000,Raumaufwand
+6100,"Unterhalt, Reparaturen, Ersatz mobile Sachanlagen"
+6200,Fahrzeug- und Transportaufwand
+6300,"Sachversicherungen, Abgaben, Gebühren, Bewilligungen"
+6400,Energie- und Entsorgungsaufwand
+6500,Verwaltungsaufwand
+6570,Informatikaufwand inkl. Leasing
+6600,Werbeaufwand
+6700,Sonstiger betrieblicher Aufwand
+6800,Abschreibungen und Wertberichtigungen auf Positionen des Anlagevermögens
+6900,Finanzaufwand
+6950,Finanzertrag
+8000,Betriebsfremder Aufwand
+8100,Betriebsfremder Ertrag
+8900,Direkte Steuern

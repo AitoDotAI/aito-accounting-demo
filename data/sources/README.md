@@ -54,3 +54,24 @@ for all industries (SSS) and sections C, F, G, H, J, M. Retrieved
 2026-12-22 with `statfin_13w9_query.json` (table updated 2025-12-19).
 Used for how much of a population sits in groups (ADR 0036). Same license
 and attribution as above.
+
+## `charts/bas_2026_subset.csv`
+
+43 accounts quoted from **BAS kontoplan 2026** (BAS-intressenternas
+Förening), the chart Fortnox uses: `https://www.bas.se/kontoplaner/`,
+spreadsheet `BAS_kontoplan_2026_v2.xlsx`, retrieved 2026-12-22. Only the
+accounts the generator uses are quoted (numbers and names exactly as
+published; one embedded line break normalised to a space). They include
+the group-company accounts 1560, 1660, 2460 and 3562 (ADR 0037).
+
+## `charts/kmu_school_subset.csv`
+
+42 accounts quoted from **Schulkontenrahmen KMU** (Mattle, Helbling, Pfaff;
+"Schweizer Kontenrahmen KMU: Offizielle Schulversion"), published on the
+federal SME portal:
+`https://www.kmu.admin.ch/dam/de/sd-web/Q2HAXEngBfiW/schulkontenrahmen-kmu.pdf`,
+retrieved 2026-12-22. Names are as printed. Six were wrapped across lines
+in the PDF and were rejoined from the printed continuation lines (1180,
+1520, 6800, 6900, 6950). This version has no accounts for amounts owed by
+or to group companies (ADR 0037). Where the chart gives alternatives per
+legal form, the company-limited-by-shares variant is used.
