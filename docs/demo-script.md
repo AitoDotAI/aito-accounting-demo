@@ -231,6 +231,12 @@ Click **Governance → 2 · Review overrides**.
 
 Click **Spend: why it moved** under *CFO office* (ADR 0033).
 
+> **Status of the numbers.** The euro figures below are sums computed from
+> the fixture. Every Aito figure (the lift, the flags, the `$why`) is
+> **verified on probe rows only**: synthetic data in
+> `probe-relate-month.yml`, not this tenant's invoices. It needs the v2 API.
+> Re-check before rehearsing.
+
 - Pick **CUST-0001** (Ilmarinen Financial Oy Ab) and the month
   **2025-12**. Spend is up about 21% (+€360k) on 271 booked invoices.
   Read the cards top down. Each says what kind of answer it is: the
@@ -241,10 +247,9 @@ Click **Spend: why it moved** under *CFO office* (ADR 0033).
   invoices: how much more often a vendor appears this month than in the
   tenant's other months. Point out a large euro change that is "not
   unusual" (a regular vendor billing more) next to a smaller one with a
-  high lift (something new). *Confirm on the live engine before
-  rehearsing which rows those are; the lift column has only been run on
-  synthetic data.*
-- Click a vendor. Its largest lines are checked with `_predict`, a
+  high lift (something new). *Which rows those are is not yet known:
+  the lift is verified on probe rows only.*
+- Click a vendor (*verified on probe rows only*). Its largest lines are checked with `_predict`, a
   flagged line has a `?` with its `$why`, and **at stake** is the euros
   in flagged lines and likely duplicates. It is labelled "if nobody
   looks", not a saving. A line a person corrected shows no `$why`.
