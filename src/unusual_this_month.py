@@ -8,7 +8,7 @@ large in euros and ordinary here, and a new vendor's first invoice is the
 reverse. Both are worth seeing.
 """
 
-from src.spend_report import shift_month
+from src.spend_report import CAPEX_ACCOUNT, shift_month
 
 # A lift from a handful of rows is noise: one new invoice in a month of five
 # would read as a dramatic driver. At 20, a single invoice is at most 5% of
@@ -45,10 +45,12 @@ def unusual_this_month(client, customer_id: str, month: str, field: str,
     # pending invoice is not in the books, and the generator dates them all
     # in the last weeks, so counting them dilutes those months
     # (probe-relate-month.yml: 9.2 -> 3.5). Two conditions in the scope are
-    # verified by the same probe.
-    response = client.relate_features(
-        "invoices", {"customer_id": customer_id, "routed": True}, month_range(month), [field],
-        limit=RELATE_LIMIT)
+    # verified by the same probe. Capex is left out too, as in the sums: a
+    # capex vendor in the month otherwise took the top lift (probe: the real
+    # driver fell 9.2 -> 6.0). `$not` in the scope is verified on v2.
+    scope = {"customer_id": customer_id, "routed": True, "gl_code": {"$not": CAPEX_ACCOUNT}}
+    response = client.relate_features("invoices", scope, month_range(month), [field],
+                                      limit=RELATE_LIMIT)
     lifts = {}
     for hit in response.get("hits", []):
         value = hit["related"][field]

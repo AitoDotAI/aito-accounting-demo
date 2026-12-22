@@ -7,6 +7,7 @@ the tenant as plain evidence instead, every tenant's base rate dilutes the
 lift and a vendor new to this tenant reads as ordinary.
 """
 
+from src.spend_report import CAPEX_ACCOUNT
 from src.unusual_this_month import MIN_INVOICES_FOR_LIFT, RELATE_LIMIT, unusual_this_month
 
 TENANT = "CUST-0000"
@@ -40,7 +41,9 @@ def test_the_month_is_scoped_to_the_tenant_with_on():
         {"invoice_date": {"$gte": "2026-03-01", "$lt": "2026-04-01"}},
         # Booked invoices only, like the sums: pending ones would dilute the
         # month (probe: lift 9.2 -> 3.5 with 60 pending rows in it).
-        {"customer_id": TENANT, "routed": True},
+        # Capex (account 1600) is not spend, as in the sums (probe: a capex
+        # vendor in the month took the top lift, 9.2 -> 6.0 for the real one).
+        {"customer_id": TENANT, "routed": True, "gl_code": {"$not": CAPEX_ACCOUNT}},
     ]}
     assert client.queries[0]["relate"] == ["vendor"]
 

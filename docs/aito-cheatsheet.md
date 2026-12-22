@@ -328,7 +328,10 @@ vendor new in the tenant's month got lift 9.2 over n = the tenant's rows.
 With the tenant as plain `where` evidence instead, n was every tenant's
 rows and the lift fell to 1.4, because another tenant buys that vendor
 every month. Leaving unbooked rows in the scope diluted it to 3.5. Two
-conditions in the scope work, flat or as `$and`. `_relate` counts rows,
+conditions in the scope work, flat or as `$and`. Excluding one account
+from the scope works too: `"gl_code": {"$not": "1600"}`, flat, inside
+`$and`, or as `{"$not": {"gl_code": "1600"}}` (verified on v2). Without it, a
+capex vendor in the month took the top lift. `_relate` counts rows,
 not euros, so rank money by a sum and show the lift beside it.
 
 **On v1 this is not the same query.** The identical `$on` body sent to
