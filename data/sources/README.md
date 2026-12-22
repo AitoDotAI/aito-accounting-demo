@@ -70,8 +70,9 @@ the group-company accounts 1560, 1660, 2460 and 3562 (ADR 0037).
 "Schweizer Kontenrahmen KMU: Offizielle Schulversion"), published on the
 federal SME portal:
 `https://www.kmu.admin.ch/dam/de/sd-web/Q2HAXEngBfiW/schulkontenrahmen-kmu.pdf`,
-retrieved 2026-12-22. Names are as printed. Six were wrapped across lines
-in the PDF and were rejoined from the printed continuation lines (1180,
-1520, 6800, 6900, 6950). This version has no accounts for amounts owed by
+retrieved 2026-12-22. Names are as printed. Two were wrapped across lines
+in the PDF and were rejoined from the printed continuation line (1180,
+6800). Two more (6900, 6950) were missed by the text extraction and were
+read from their printed lines. This version has no accounts for amounts owed by
 or to group companies (ADR 0037). Where the chart gives alternatives per
 legal form, the company-limited-by-shares variant is used.
