@@ -175,6 +175,37 @@ def main():
             else f"HTTP {status}: {body}")
     results["5d_v2_relate_hits_without_limit"] = len(many2) if isinstance(many2, list) else many2
 
+    # 6. Capex is not spend: can the scope leave out one account with $not?
+    # A copy of the v2 table plus 20 capex rows (gl_code 1600) from one
+    # vendor in the tenant's target month. With the account excluded the
+    # result must read as step 4a (lift 9.198, fCondition 40); without, the
+    # capex vendor shows up and the month is 60 rows.
+    capex_table = "probe_invoices_capex"
+    capex_columns = dict(columns, gl_code={"type": "String"})
+    print("capex create:", call("PUT", f"/schema/{capex_table}", {"type": "collection", "columns": capex_columns}))
+    capex_data = [dict(r, gl_code="4400") for r in data] + [{
+        "invoice_id": f"{TENANT}-capex-{i:02d}", "customer_id": TENANT, "vendor": "Dell Oy",
+        "invoice_date": f"{TARGET_MONTH}-20", "period": TARGET_MONTH, "amount": 2000.0,
+        "routed": True, "gl_code": "1600",
+    } for i in range(20)]
+    for start in range(0, len(capex_data), 1000):
+        status, body = call("POST", f"/data/{capex_table}/batch", capex_data[start:start + 1000])
+        if status >= 300:
+            sys.exit(f"capex insert failed: HTTP {status}: {body}")
+    call("POST", f"/data/{capex_table}/optimize", {})
+    scope = {"customer_id": TENANT, "routed": True}
+    results["6a_relate_with_capex_in_scope"] = relate(
+        {"$on": [month_range, scope]}, table=capex_table)
+    results["6b_relate_capex_excluded_not"] = relate(
+        {"$on": [month_range, {**scope, "gl_code": {"$not": "1600"}}]}, table=capex_table)
+    results["6c_relate_capex_excluded_and_not"] = relate(
+        {"$on": [month_range, {"$and": [{"customer_id": TENANT}, {"routed": True},
+                                        {"$not": {"gl_code": "1600"}}]}]}, table=capex_table)
+    # 6d: the exact body the app's v2 client sends (as_conjunction of the flat scope).
+    results["6d_relate_capex_excluded_as_the_client_sends_it"] = relate(
+        {"$on": [month_range, {"$and": [{"customer_id": TENANT}, {"routed": True},
+                                        {"gl_code": {"$not": "1600"}}]}]}, table=capex_table)
+
     print(json.dumps(results, indent=2, ensure_ascii=False))
 
 
