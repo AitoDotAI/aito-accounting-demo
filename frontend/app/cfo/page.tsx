@@ -55,9 +55,14 @@ type DriverField = "gl_code" | "vendor" | "cost_centre";
 const FIELD_LABELS: Record<DriverField, string> = { gl_code: "Account", vendor: "Vendor", cost_centre: "Cost centre" };
 
 interface Unusual { lift: number; in_month: number; invoices_in_month: number }
-interface Driver { key: string; this_month: number; previous_month: number; change: number; unusual: Unusual | null }
+/** `key` is null on the "all others" row, which carries the drivers beyond the largest. */
+interface Driver {
+  key: string | null; others?: number; this_month: number; previous_month: number; change: number;
+  unusual: Unusual | null;
+}
 interface DriverSet { rows: Driver[]; too_few_invoices: boolean; min_invoices: number | null; lift_unavailable: string | null }
-interface Versus { month: string; spend: number; change: number }
+/** `change` is null before the tenant's history starts: no data, not zero spend. */
+interface Versus { month: string; spend: number | null; change: number | null }
 interface Report {
   month: string | null;
   months_available: string[];
@@ -82,11 +87,13 @@ interface Lines {
 
 const KIND_STYLE = { fontSize: 10.5, color: "var(--text3)", fontStyle: "italic" as const };
 
-function signed(n: number) {
+function signed(n: number | null) {
+  if (n === null) return "no data";
   return `${n >= 0 ? "+" : "−"}${fmtAmount(Math.abs(n))}`;
 }
 
-function driverLabel(field: DriverField, key: string) {
+function driverLabel(field: DriverField, key: string | null, others?: number) {
+  if (key === null) return `All others (${others ?? 0})`;
   return field === "gl_code" ? `${key} ${glLabel(key)}` : key;
 }
 
@@ -229,15 +236,20 @@ export default function CfoPage() {
               </tr></thead>
               <tbody>
                 {drivers?.rows.map((d) => (
-                  <tr key={d.key} onClick={() => openDriver(d.key)} style={{ cursor: "pointer", borderTop: "1px solid var(--border2)" }}>
-                    <td style={{ padding: "6px 16px" }}>{driverLabel(field, d.key)}</td>
+                  <tr key={d.key ?? "__others"} onClick={d.key === null ? undefined : () => openDriver(d.key as string)}
+                      style={{ cursor: d.key === null ? "default" : "pointer", borderTop: "1px solid var(--border2)" }}>
+                    <td style={{ padding: "6px 16px", color: d.key === null ? "var(--text3)" : undefined }}>
+                      {driverLabel(field, d.key, d.others)}
+                    </td>
                     <td style={{ fontFamily: "'IBM Plex Mono', monospace" }}>{fmtAmount(d.previous_month)}</td>
                     <td style={{ fontFamily: "'IBM Plex Mono', monospace" }}>{fmtAmount(d.this_month)}</td>
                     <td style={{ fontFamily: "'IBM Plex Mono', monospace", color: d.change >= 0 ? "var(--red)" : "var(--green)" }}>
                       {signed(d.change)}
                     </td>
                     <td style={{ color: "var(--text2)" }}>
-                      {drivers.lift_unavailable
+                      {d.key === null
+                        ? null
+                        : drivers.lift_unavailable
                         ? <span style={{ color: "var(--text3)" }}>{drivers.lift_unavailable}</span>
                         : drivers.too_few_invoices
                         ? <span style={{ color: "var(--text3)" }}>too few invoices to say</span>

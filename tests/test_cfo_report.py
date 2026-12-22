@@ -107,7 +107,7 @@ def test_a_small_tenant_month_has_no_lift_and_asks_aito_nothing():
 
 def test_driver_lines_checks_and_prices_the_lines(monkeypatch):
     monkeypatch.setattr("src.cfo_report.scan_invoice",
-                        lambda client, inv: type("Flag", (), {"to_dict": lambda self: {"why": ["e"]}})())
+                        lambda client, inv: type("Flag", (), {"to_dict": lambda self, with_why=False: {"why": ["e"]}})())
     result = driver_lines(FakeClient(history()), TENANT, "2026-03", "vendor", "Uusi Toimittaja Oy")
 
     assert len(result["lines"]) == 8
@@ -141,3 +141,40 @@ def test_without_the_v2_api_the_lift_column_says_so_and_asks_aito_nothing():
     assert client.relates == []
     assert report["drivers"]["vendor"]["lift_unavailable"] == "needs the Aito v2 API"
     assert report["drivers"]["vendor"]["rows"][0]["unusual"] is None
+
+
+def many_vendors():
+    """12 vendors with odd-cent amounts across two months: more than the 8 shown."""
+    rows = []
+    for v in range(12):
+        for ym, amount in (("2026-02", 100.33 + v), ("2026-03", 117.01 + 3 * v)):
+            rows.append({"invoice_id": f"{ym}-{v}", "customer_id": TENANT, "vendor": f"Vendor {v:02d}",
+                         "category": "supplies", "cost_centre": "CC-100", "gl_code": "4400",
+                         "amount": amount, "invoice_date": f"{ym}-10", "routed": True})
+    return rows
+
+
+def test_the_rows_shown_add_up_exactly_to_the_change():
+    report = build_report(FakeClient(many_vendors()), TENANT, "2026-03", with_lift=False)
+
+    rows = report["drivers"]["vendor"]["rows"]
+    cents = sum(round(r["change"] * 100) for r in rows)
+    assert cents == round(report["spend"]["previous_month"]["change"] * 100)
+
+
+def test_the_drivers_beyond_the_first_eight_are_one_all_others_row():
+    report = build_report(FakeClient(many_vendors()), TENANT, "2026-03", with_lift=False)
+
+    rows = report["drivers"]["vendor"]["rows"]
+    assert len(rows) == 9
+    assert rows[-1]["key"] is None and rows[-1]["others"] == 4
+    assert rows[-1]["unusual"] is None
+
+
+def test_an_invoice_search_without_a_total_is_not_trusted():
+    class NoTotal(FakeClient):
+        def search(self, table, where, limit=10):
+            return {"hits": self.rows}
+
+    with pytest.raises(RuntimeError):
+        tenant_invoices(NoTotal(history()), TENANT)

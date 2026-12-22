@@ -123,3 +123,33 @@ def test_without_a_year_of_history_there_is_no_forecast():
 
     assert forecast["months"] == []
     assert "year" in forecast["reason"]
+
+
+def test_a_comparison_before_the_history_starts_is_no_data_not_a_change():
+    # The first year has no year-earlier month: "+full spend" would be invented.
+    months = monthly_spend([invoice("2025-03", 80.0), invoice("2025-04", 100.0)])
+
+    comparison = month_comparison(months, "2025-03")
+
+    assert comparison["year_earlier"] == {"month": "2024-03", "spend": None, "change": None}
+    assert comparison["previous_month"] == {"month": "2025-02", "spend": None, "change": None}
+
+
+def test_a_forecast_without_last_years_spend_says_so_rather_than_zero():
+    # 15 months of history, but nothing at all in the year-earlier quarter.
+    history = [invoice(f"2025-{m:02d}", 100.0) for m in range(1, 13)] + \
+              [invoice(f"2026-{m:02d}", 100.0) for m in range(1, 4)]
+    months = monthly_spend(history)
+    months["2025-01"]["spend"] = months["2025-02"]["spend"] = months["2025-03"]["spend"] = 0.0
+
+    forecast = forecast_range(months, "2026-03")
+
+    assert forecast["months"] == []
+    assert forecast["reason"]
+
+
+def test_a_driver_field_missing_from_an_invoice_is_named_in_the_error():
+    bad = {"invoice_date": "2026-03-01", "amount": 1.0, "gl_code": "4400", "invoice_id": "X-1"}
+
+    with pytest.raises(RuntimeError, match="X-1.*cost_centre"):
+        spend_drivers([bad], "2026-03", "cost_centre")

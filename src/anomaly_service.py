@@ -31,8 +31,11 @@ class AnomalyFlag:
     why_value: str | None = None  # the account the $why argues for
     why_p: float | None = None    # and its probability
 
-    def to_dict(self) -> dict:
-        return {
+    def to_dict(self, with_why: bool = False) -> dict:
+        """`with_why` adds the GL prediction's $why. Only a caller that has
+        joined the overrides may ask for it: a person's correction outdates
+        the explanation (src/cfo_lines.py does; scan_all does not)."""
+        out = {
             "invoice_id": self.invoice_id,
             "vendor": self.vendor,
             "amount": self.amount,
@@ -42,10 +45,10 @@ class AnomalyFlag:
             "category": self.category,
             "anomaly_score": round(self.anomaly_score, 2),
             "severity": self.severity,
-            "why": self.why,
-            "why_value": self.why_value,
-            "why_p": self.why_p,
         }
+        if with_why:
+            out.update(why=self.why, why_value=self.why_value, why_p=self.why_p)
+        return out
 
 
 def classify_severity(score: float) -> str:

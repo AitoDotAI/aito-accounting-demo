@@ -7,7 +7,14 @@ never dressed as a prediction.
 """
 
 from src.anomaly_service import scan_invoice
-from src.cfo_lines import at_stake, check_lines, likely_duplicates, lines_behind, overridden_invoice_ids
+from src.cfo_lines import (
+    apply_overrides,
+    at_stake,
+    check_lines,
+    likely_duplicates,
+    lines_behind,
+    overridden_invoice_ids,
+)
 from src.spend_report import (
     forecast_range,
     month_comparison,
@@ -35,7 +42,10 @@ def tenant_invoices(client, customer_id: str) -> list[dict]:
     """
     result = client.search("invoices", {"customer_id": customer_id}, limit=MAX_TENANT_INVOICES)
     hits = result.get("hits", [])
-    total = result.get("total", len(hits))
+    if "total" not in result:
+        raise RuntimeError(f"invoices for {customer_id}: the answer has no total, "
+                           "so a cut-short list cannot be told from a complete one")
+    total = result["total"]
     if total > len(hits):
         raise RuntimeError(f"invoices for {customer_id}: {total} exist, "
                            f"{len(hits)} returned at limit={MAX_TENANT_INVOICES}")
@@ -79,7 +89,7 @@ def build_report(client, customer_id: str, month: str | None = None,
             unusual = unusual_this_month(client, customer_id, month, field, comparison["invoices"])
         else:
             unusual = {"lifts": {}, "too_few_invoices": False, "min_invoices": None}
-        rows = spend_drivers(invoices, month, field)[:TOP_DRIVERS]
+        rows = shown_drivers(spend_drivers(invoices, month, field))
         for row in rows:
             row["unusual"] = unusual["lifts"].get(row["key"])
         drivers[field] = {"rows": rows, "too_few_invoices": unusual["too_few_invoices"],
@@ -105,24 +115,52 @@ def build_report(client, customer_id: str, month: str | None = None,
     }
 
 
+def shown_drivers(drivers: list[dict]) -> list[dict]:
+    """The largest drivers, and one "all others" row carrying the rest, so the
+    rows on the page add up exactly to the month's change."""
+    shown, rest = drivers[:TOP_DRIVERS], drivers[TOP_DRIVERS:]
+    if not rest:
+        return shown
+
+    def total(column: str) -> float:
+        return sum(round(d[column] * 100) for d in rest) / 100
+
+    return shown + [{"key": None, "others": len(rest), "this_month": total("this_month"),
+                     "previous_month": total("previous_month"), "change": total("change")}]
+
+
 def driver_lines(client, customer_id: str, month: str, field: str, key: str,
                  invoices: list[dict] | None = None) -> dict:
-    """Step 4-5 for one driver: its lines, each checked, and the euros at stake."""
+    """Step 4-5 for one driver: its lines, each checked, and the euros at stake.
+
+    The scan is the expensive part and may be cached by the caller as
+    `scan_driver_lines`; the override join is `with_overrides`, every time.
+    """
+    return with_overrides(scan_driver_lines(client, customer_id, month, field, key, invoices),
+                          overridden_invoice_ids(client, customer_id))
+
+
+def scan_driver_lines(client, customer_id: str, month: str, field: str, key: str,
+                      invoices: list[dict] | None = None) -> dict:
+    """The driver's lines with their flags, before any override is applied."""
     if field not in DRIVER_FIELDS:
         raise ValueError(f"not a driver field: {field!r}; expected one of {DRIVER_FIELDS}")
     invoices = booked(tenant_invoices(client, customer_id) if invoices is None else invoices)
     lines = lines_behind(invoices, month, field, key)
-    overridden = overridden_invoice_ids(client, customer_id)
 
     def scan(inv: dict) -> dict | None:
         flag = scan_invoice(client, inv)
-        return flag.to_dict() if flag is not None else None
+        return flag.to_dict(with_why=True) if flag is not None else None
 
-    checked = check_lines(lines, overridden, scan)
-    duplicates = likely_duplicates(lines)
+    checked = check_lines(lines, set(), scan)
     return {
         "customer_id": customer_id, "month": month, "field": field, "key": key,
         "lines": checked, "checked": len(checked), "total_lines": len(lines),
-        "duplicates": duplicates,
-        "at_stake": at_stake(checked, duplicates),
+        "duplicates": likely_duplicates(lines),
     }
+
+
+def with_overrides(scanned: dict, overridden: set[str]) -> dict:
+    """The scanned lines with today's corrections applied, and what is at stake."""
+    checked = apply_overrides(scanned["lines"], overridden)
+    return {**scanned, "lines": checked, "at_stake": at_stake(checked, scanned["duplicates"])}

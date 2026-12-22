@@ -27,18 +27,32 @@ def shift_month(month: str, delta: int) -> str:
     return f"{index // 12}-{index % 12 + 1:02d}"
 
 
+def cents(amount) -> int:
+    # Sums are kept in whole cents, so a split by driver adds up to the
+    # month's total exactly rather than to within a rounding error.
+    return int(round(float(amount) * 100))
+
+
+def field_of(invoice: dict, field: str):
+    try:
+        return invoice[field]
+    except KeyError:
+        raise RuntimeError(f"invoice {invoice.get('invoice_id')} has no {field!r}; "
+                           f"it has {sorted(invoice)}") from None
+
+
 def monthly_spend(invoices: list[dict]) -> dict[str, dict]:
     """Operating spend, capex and invoice count per month ("YYYY-MM")."""
-    months: dict[str, dict] = defaultdict(lambda: {"spend": 0.0, "capex": 0.0, "invoices": 0})
+    months: dict[str, dict] = defaultdict(lambda: {"spend": 0, "capex": 0, "invoices": 0})
     for invoice in invoices:
         month = months[month_of(invoice)]
-        if invoice["gl_code"] == CAPEX_ACCOUNT:
-            month["capex"] += float(invoice["amount"])
+        if field_of(invoice, "gl_code") == CAPEX_ACCOUNT:
+            month["capex"] += cents(invoice["amount"])
         else:
-            month["spend"] += float(invoice["amount"])
+            month["spend"] += cents(invoice["amount"])
             month["invoices"] += 1
-    return {month: {k: round(v, 2) if isinstance(v, float) else v for k, v in totals.items()}
-            for month, totals in sorted(months.items())}
+    return {month: {"spend": t["spend"] / 100, "capex": t["capex"] / 100, "invoices": t["invoices"]}
+            for month, t in sorted(months.items())}
 
 
 def spend_in(months: dict[str, dict], month: str) -> float:
@@ -49,10 +63,16 @@ def spend_in(months: dict[str, dict], month: str) -> float:
 def month_comparison(months: dict[str, dict], month: str) -> dict:
     """The month's spend against the month before and the same month a year earlier."""
     spend = spend_in(months, month)
+    first = min(months) if months else month
 
     def against(other: str) -> dict:
+        # Before the history starts there is no number to compare with: a
+        # missing month there is "no data", not zero spend.
+        if other < first:
+            return {"month": other, "spend": None, "change": None}
         other_spend = spend_in(months, other)
-        return {"month": other, "spend": other_spend, "change": round(spend - other_spend, 2)}
+        return {"month": other, "spend": other_spend,
+                "change": (cents(spend) - cents(other_spend)) / 100}
 
     return {
         "month": month,
@@ -71,22 +91,22 @@ def spend_drivers(invoices: list[dict], month: str, by: str) -> list[dict]:
     size in euros: this is the column that ranks the drivers (ADR 0033).
     """
     previous = shift_month(month, -1)
-    this_month: dict[str, float] = defaultdict(float)
-    last_month: dict[str, float] = defaultdict(float)
+    this_month: dict[str, int] = defaultdict(int)
+    last_month: dict[str, int] = defaultdict(int)
     for invoice in invoices:
-        if invoice["gl_code"] == CAPEX_ACCOUNT:
+        if field_of(invoice, "gl_code") == CAPEX_ACCOUNT:
             continue
         invoice_month = month_of(invoice)
         if invoice_month == month:
-            this_month[invoice[by]] += float(invoice["amount"])
+            this_month[field_of(invoice, by)] += cents(invoice["amount"])
         elif invoice_month == previous:
-            last_month[invoice[by]] += float(invoice["amount"])
+            last_month[field_of(invoice, by)] += cents(invoice["amount"])
     keys = set(this_month) | set(last_month)
     drivers = [{
         "key": key,
-        "this_month": round(this_month[key], 2),
-        "previous_month": round(last_month[key], 2),
-        "change": round(this_month[key] - last_month[key], 2),
+        "this_month": this_month[key] / 100,
+        "previous_month": last_month[key] / 100,
+        "change": (this_month[key] - last_month[key]) / 100,
     } for key in keys]
     drivers.sort(key=lambda d: (-abs(d["change"]), d["key"]))
     return drivers
@@ -135,7 +155,10 @@ def forecast_range(months: dict[str, dict], last: str) -> dict:
     out = []
     for step in range(1, FORECAST_HORIZON + 1):
         target = shift_month(last, step)
-        point = _seasonal_naive(months, target, last) or 0.0
+        point = _seasonal_naive(months, target, last)
+        if point is None:
+            return {"method": "seasonal-naive", "months": [],
+                    "reason": "no spend in the same months a year earlier to scale from"}
         out.append({"month": target, "point": round(point, 2),
                     "low": round(point * low, 2), "high": round(point * high, 2)})
     return {"method": "seasonal-naive", "months": out, "errors_replayed": len(ratios)}

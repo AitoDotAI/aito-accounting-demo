@@ -349,9 +349,16 @@ class TestAFlagCarriesTheEvidenceBehindIt:
         assert any(f.get("type") == "pattern" and f.get("lift") == 3.0 for f in flag.why)
 
     def test_the_why_comes_with_the_value_and_probability_it_explains(self, httpx_mock):
-        flag = self.scan(httpx_mock, "CUST-9107").to_dict()
+        flag = self.scan(httpx_mock, "CUST-9107").to_dict(with_why=True)
 
         assert (flag["why_value"], flag["why_p"]) == ("4400", 0.91)
 
     def test_the_why_is_in_the_flags_dict(self, httpx_mock):
-        assert self.scan(httpx_mock, "CUST-9106").to_dict()["why"]
+        assert self.scan(httpx_mock, "CUST-9106").to_dict(with_why=True)["why"]
+
+    def test_the_why_is_left_out_unless_asked_for(self, httpx_mock):
+        # /api/anomalies/scan and its precomputed payloads have no override
+        # join, so they must not carry a $why that a correction has outdated.
+        flag = self.scan(httpx_mock, "CUST-9108").to_dict()
+
+        assert "why" not in flag and "why_value" not in flag and "why_p" not in flag

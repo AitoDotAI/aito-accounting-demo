@@ -46,26 +46,41 @@ def likely_duplicates(lines: list[dict]) -> list[dict]:
 def check_lines(lines: list[dict], overridden: set[str], scan: Callable[[dict], dict | None],
                 limit: int = LINES_CHECKED) -> list[dict]:
     """Run `scan` (the anomaly check) on the largest `limit` lines."""
-    checked = []
-    for inv in lines[:limit]:
-        flag = scan(inv)
-        is_overridden = inv["invoice_id"] in overridden
+    return apply_overrides([{"line": inv, "flag": scan(inv), "overridden": False}
+                            for inv in lines[:limit]], overridden)
+
+
+def apply_overrides(checked: list[dict], overridden: set[str]) -> list[dict]:
+    """Mark corrected lines and take the $why off their flags.
+
+    Kept apart from the scan so the scan can be cached and this cannot: a
+    correction made a minute ago must already hide the explanation.
+    """
+    out = []
+    for item in checked:
+        is_overridden = item["line"]["invoice_id"] in overridden
+        flag = item["flag"]
         if flag is not None and is_overridden:
-            flag = {**flag, "why": []}
-        checked.append({"line": inv, "flag": flag, "overridden": is_overridden})
-    return checked
+            flag = {**flag, "why": [], "why_value": None, "why_p": None}
+        out.append({**item, "flag": flag, "overridden": is_overridden})
+    return out
 
 
 def at_stake(checked: list[dict], duplicates: list[dict]) -> dict:
-    """Euros in lines worth a look: flagged lines and duplicate copies, each line once."""
+    """Euros in lines worth a look: flagged lines and duplicate copies, each line once.
+
+    A line a person has corrected is left out: someone already looked.
+    """
+    corrected = {item["line"]["invoice_id"] for item in checked if item["overridden"]}
     amounts: dict[str, float] = {}
     for item in checked:
-        if item["flag"] is not None:
+        if item["flag"] is not None and not item["overridden"]:
             amounts[item["line"]["invoice_id"]] = float(item["line"]["amount"])
     for duplicate in duplicates:
         # The first copy is the real invoice; the rest are what could be paid twice.
         for invoice_id in duplicate["invoice_ids"][1:]:
-            amounts[invoice_id] = duplicate["amount"]
+            if invoice_id not in corrected:
+                amounts[invoice_id] = duplicate["amount"]
     return {"euros": round(sum(amounts.values()), 2), "invoice_ids": sorted(amounts)}
 
 
@@ -77,7 +92,10 @@ def overridden_invoice_ids(client, customer_id: str, limit: int = 10000) -> set[
     """
     result = client.search("overrides", {"customer_id": customer_id}, limit=limit)
     hits = result.get("hits", [])
-    total = result.get("total", len(hits))
+    if "total" not in result:
+        raise RuntimeError(f"overrides for {customer_id}: the answer has no total, "
+                           "so a cut-short list cannot be told from a complete one")
+    total = result["total"]
     if total > len(hits):
         raise RuntimeError(f"overrides for {customer_id}: {total} exist, "
                            f"{len(hits)} returned at limit={limit}")

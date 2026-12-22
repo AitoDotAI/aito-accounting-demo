@@ -90,3 +90,29 @@ def test_a_truncated_override_list_fails_loudly():
 
     with pytest.raises(RuntimeError):
         overridden_invoice_ids(client, "CUST-0000", limit=3)
+
+
+def test_a_corrected_line_is_not_at_stake():
+    # Someone already looked at it.
+    lines = [line("A", 1200.0), line("B", 1200.0), line("C", 500.0)]
+    checked = [{"line": x, "flag": flag_for(x), "overridden": x["invoice_id"] == "C"} for x in lines]
+
+    stake = at_stake(checked, likely_duplicates(lines))
+
+    assert stake == {"euros": 2400.0, "invoice_ids": ["A", "B"]}
+
+
+def test_a_corrected_duplicate_copy_is_not_at_stake():
+    lines = [line("A", 1200.0), line("B", 1200.0)]
+    checked = [{"line": x, "flag": None, "overridden": x["invoice_id"] == "B"} for x in lines]
+
+    assert at_stake(checked, likely_duplicates(lines)) == {"euros": 0.0, "invoice_ids": []}
+
+
+def test_an_override_list_without_a_total_is_not_trusted():
+    class NoTotal:
+        def search(self, table, where, limit=10):
+            return {"hits": [{"invoice_id": "A"}]}
+
+    with pytest.raises(RuntimeError):
+        overridden_invoice_ids(NoTotal(), "CUST-0000")
