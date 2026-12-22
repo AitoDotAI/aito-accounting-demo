@@ -12,7 +12,7 @@ on:
       probe:
         description: Which probe script to run (scripts/probe_<name>.py)
         type: choice
-        options: [relate_month, ic_matching]
+        options: [relate_month, ic_matching, ic_matching_hard]
         default: relate_month
 
 jobs:
