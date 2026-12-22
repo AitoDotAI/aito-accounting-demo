@@ -107,16 +107,23 @@ export default function CfoPage() {
   customerRef.current = customerId;
   const [report, setReport] = useState<Report | null>(null);
   const [error, setError] = useState<Error | null>(null);
+  // The backend's own error answer ({error}): it has none of a report's
+  // fields, so it is kept apart rather than rendered as a report.
+  const [reportError, setReportError] = useState<string | null>(null);
   const [field, setField] = useState<DriverField>("vendor");
   const [lines, setLines] = useState<Lines | null>(null);
   const [linesLoading, setLinesLoading] = useState(false);
 
   useCustomerEffect(() => {
     let current = true;
-    setReport(null); setError(null); setLines(null);
+    setReport(null); setError(null); setReportError(null); setLines(null);
     const query = month ? `&month=${month}` : "";
     apiFetch<Report>(`/api/cfo/report?customer_id=${encodeURIComponent(customerId)}${query}`)
-      .then((d) => { if (current) setReport(d); })
+      .then((d) => {
+        if (!current) return;
+        if (d.error) setReportError(d.error);
+        else setReport(d);
+      })
       .catch((e) => { if (current) setError(e); });
     return () => { current = false; };
   }, [customerId, month]);
@@ -141,8 +148,9 @@ export default function CfoPage() {
         <TopBar
           breadcrumb="CFO office"
           title="Spend: why it moved"
-          subtitle={report?.month ? `Operating spend · ${report.month} · ${s?.invoices ?? 0} invoices` : error ? "Backend not reachable" : "Loading…"}
-          live={!!report && !report.error}
+          subtitle={report?.month ? `Operating spend · ${report.month} · ${s?.invoices ?? 0} invoices`
+            : error ? "Backend not reachable" : reportError ? "No report" : "Loading…"}
+          live={!!report}
           actions={report && report.months_available.length > 0 ? (
             <select className="btn btn-outline" value={report.month ?? ""} onChange={(e) => setPicked({ customer: customerId, month: e.target.value })}
                     aria-label="Month">
@@ -152,7 +160,7 @@ export default function CfoPage() {
         />
         <div className="content">
           {error && <ErrorState error={error} />}
-          {report?.error && <div className="card" style={{ padding: 16, color: "var(--red)" }}>{report.error}</div>}
+          {reportError && <div className="card" style={{ padding: 16, color: "var(--red)" }}>{reportError}</div>}
 
           {/* 1. The number */}
           <div className="metrics">
@@ -188,7 +196,7 @@ export default function CfoPage() {
             </div>
             <div style={{ padding: "12px 16px", fontSize: 12.5 }}>
               {report?.forecast?.months.length ? (
-                <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                <div style={{ overflowX: "auto" }}><table style={{ width: "100%", borderCollapse: "collapse" }}>
                   <thead><tr style={{ color: "var(--text3)", textAlign: "left" }}>
                     <th>Month</th><th>Likely</th><th>Range (10th–90th percentile)</th>
                   </tr></thead>
@@ -203,7 +211,7 @@ export default function CfoPage() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </table></div>
               ) : (
                 <span style={{ color: "var(--text3)" }}>{report?.forecast?.reason ?? "…"}</span>
               )}
@@ -225,11 +233,13 @@ export default function CfoPage() {
             </div>
             <div style={{ padding: "8px 16px", ...KIND_STYLE }}>
               Ranked by the euro change, a sum: all {FIELD_LABELS[field].toLowerCase()}s together add up to the
-              month&apos;s change, and the {drivers?.rows.length ?? 8} largest are shown.
+              month&apos;s change. The{" "}
+              {drivers?.rows.filter((d) => d.key !== null).length ?? 0}{" "}
+              largest are shown, and any others are summed in one row.
               &ldquo;Unusual&rdquo; is Aito <code>_relate</code>: how much more often this appears in this month
               than in the tenant&apos;s other months. It counts invoices, not euros.
             </div>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
+            <div style={{ overflowX: "auto" }}><table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
               <thead><tr style={{ color: "var(--text3)", textAlign: "left", background: "var(--surface2)" }}>
                 <th style={{ padding: "6px 16px" }}>{FIELD_LABELS[field]}</th>
                 <th>Before</th><th>This month</th><th>Change</th><th>Unusual this month</th>
@@ -262,7 +272,7 @@ export default function CfoPage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
             {drivers?.too_few_invoices && (
               <div style={{ padding: "8px 16px", ...KIND_STYLE }}>
                 Fewer than {drivers.min_invoices} invoices this month: a lift from so few would be noise, so only the euros are shown.
@@ -290,7 +300,7 @@ export default function CfoPage() {
                     <strong>{fmtAmount(lines.at_stake.euros)}</strong> at stake if nobody looks
                     <span style={KIND_STYLE}> — flagged lines and likely duplicates, each line once. Not a saving.</span>
                   </div>
-                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
+                  <div style={{ overflowX: "auto" }}><table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
                     <tbody>
                       {lines.lines.map(({ line, flag, overridden }) => (
                         <tr key={line.invoice_id} style={{ borderTop: "1px solid var(--border2)" }}>
@@ -313,7 +323,7 @@ export default function CfoPage() {
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </table></div>
                 </>
               )}
             </div>
