@@ -28,7 +28,12 @@ def consolidate(month: str, members: dict[str, dict], sales: list[dict], purchas
             resolved.append({**p, "ic_reference": match["proposed"]})
         elif p["booked"][:7] == month:
             for_a_person.append((p, match))
+    unreferenced = {p.get("purchase_id"): p for p in purchases if not p.get("ic_reference")}
     purchases = resolved
+    # A seller line that a person has still to pair: its likeliest buyer line
+    # is with a person, so it is pending, not missing.
+    pending = {m["proposed"]: unreferenced.get(m["purchase_id"]) for m in decided.values()
+               if m["decision"] == "person" and m.get("proposed") and m["reason"] != "sale already matched"}
     sold = {s["ic_reference"]: s for s in sales if s["booked"][:7] == month}
     bought = {p["ic_reference"]: p for p in purchases if p["booked"][:7] == month}
     all_bought = {p["ic_reference"]: p for p in purchases}
@@ -43,6 +48,12 @@ def consolidate(month: str, members: dict[str, dict], sales: list[dict], purchas
             if seller_side["amount"] != buyer_side["amount"]:
                 differences.append(_difference(seller_side, seller_side["amount"], buyer_side["amount"],
                                                "amount", "the two sides booked different amounts"))
+        elif seller_side and reference not in all_bought and pending.get(reference):
+            waiting = pending[reference]
+            differences.append(_difference(
+                seller_side, seller_side["amount"], None, "pending a person's match",
+                f"the buyer's line {waiting['purchase_id']}, booked {waiting['booked']} without a shared "
+                f"reference, is with a person"))
         elif seller_side:
             other = all_bought.get(reference)
             detail = (f"the buyer booked it on {other['booked']}, after the month end" if other

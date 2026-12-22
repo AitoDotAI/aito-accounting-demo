@@ -133,9 +133,20 @@ and the training table has 3,907 pairs. How many of the 704 the hybrid
 matches automatically is not measured here: that needs an engine with this
 data.
 
-**For Antti:** 0.80 is a new product threshold, the one measured in
-result 2 (198/198 correct above it on synthetic data). The CPO approved it
-for the demo with the synthetic-data caveat on screen.
+**Pending Antti:** 0.80 is a **new** product threshold, the one measured in
+result 2 (198/198 correct above it on synthetic data). It is not one of
+the demo's existing bars. Antti's 22.12 "Ok" covered the 0.85/0.50 mapping
+and the 20-invoice floor, not this. The CPO is putting it to him.
+
+**One sale, one purchase.** Matching runs over every unreferenced purchase,
+not month by month. Pairs are assigned greedily: the highest score first,
+ties by the closest date. A purchase whose likeliest sale is already taken
+goes to a person ("sale already matched"); that covers a split lot's
+second half and a sale matched in an earlier month. A seller line whose
+buyer-side candidate is with a person is listed as "pending a person's
+match" in its month, not as unbooked. The measured arm 3 had no such
+constraint. The constraint can only move pairs from automatic to a person,
+so it cannot lower the measured precision.
 
 ## Aito usage
 

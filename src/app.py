@@ -1202,12 +1202,15 @@ IC_NOT_LOADED = ("the intercompany data is not loaded (ADR 0036: data/generate_g
 @app.get("/api/cfo/groups")
 def cfo_groups():
     """The groups of tenants (ADR 0036), with their parent and members."""
+    from src.cfo_group import read_all
     if not _use_v2:
         return {"error": "needs the Aito v2 API", "groups": []}
     try:
-        rows = v2_client.search("ic_group_members", {}, limit=5000).get("hits", [])
+        rows = read_all(v2_client, "ic_group_members", {})
     except AitoError as exc:
         return {"error": f"{IC_NOT_LOADED}: {public_demo.error_text(exc)}", "groups": []}
+    except RuntimeError as exc:
+        return {"error": public_demo.error_text(exc), "groups": []}
     groups: dict[str, dict] = {}
     for r in rows:
         g = groups.setdefault(r["group_id"], {"group_id": r["group_id"], "parent": None, "members": []})
@@ -1225,8 +1228,15 @@ def cfo_group_ic(group_id: str = Query(...), month: str = Query(...)):
     if not _use_v2:
         # The pair-scoring query is verified on the v2 API only (ADR 0036).
         return {"error": "needs the Aito v2 API"}
+    key = derived_key("cfo_group_ic", group_id, month)
+    cached = cache.get(key)
+    if cached:
+        return cached
     try:
-        return build_ic_view(v2_client, group_id, month)
+        # One load is up to ~150 _predict calls and a full customers read.
+        result = build_ic_view(v2_client, group_id, month)
+        cache.set(key, result, ttl=_ttl(600), local_only=True)
+        return result
     except ValueError as exc:
         raise HTTPException(404, str(exc)) from None
     except AitoError as exc:

@@ -84,7 +84,28 @@ def _reason(purchase: dict, sale: dict) -> str:
 
 
 def match_unreferenced(client, purchases: list[dict], open_sales: list[dict], names: dict[str, str]) -> list[dict]:
-    """The rule's proposal for each purchase, Aito's score for it, and the decision."""
+    """The rule's proposal for each purchase, Aito's score for it, and the decision.
+
+    One sale pairs with one purchase. Pass every unreferenced purchase, not
+    one month's: a sale matched in February must not be offered again in
+    March. Pairs are assigned greedily, the highest score first and ties by
+    the closest date; a purchase whose sale is already taken goes to a
+    person ("sale already matched"), a split lot's second half included.
+    """
+    proposals = _propose(client, purchases, open_sales, names)
+    claimed: set[str] = set()
+    for row in sorted((r for r in proposals if r["proposed"]),
+                      key=lambda r: (-r["p"], r["_gap"], r["booked"], r["purchase_id"])):
+        if row["proposed"] in claimed:
+            row.update(decision="person", reason="sale already matched")
+        elif row["decision"] == "auto":
+            claimed.add(row["proposed"])
+    for row in proposals:
+        row.pop("_gap", None)
+    return proposals
+
+
+def _propose(client, purchases: list[dict], open_sales: list[dict], names: dict[str, str]) -> list[dict]:
     scores: dict[tuple, float] = {}
     out = []
     for p in purchases:
@@ -106,5 +127,6 @@ def match_unreferenced(client, purchases: list[dict], open_sales: list[dict], na
         p_match = scores[key]
         out.append({**row, "proposed": proposed["ic_reference"], "p": round(p_match, 4),
                     "decision": "auto" if p_match >= AUTO_MATCH_P else "person",
-                    "reason": _reason(p, proposed)})
+                    "reason": _reason(p, proposed),
+                    "_gap": abs((booked - date.fromisoformat(proposed["booked"])).days)})
     return out

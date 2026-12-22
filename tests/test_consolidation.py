@@ -272,3 +272,17 @@ def test_group_membership_is_one_row_per_member_with_its_role():
     assert rows == [{"group_id": "GRP-Tähti", "customer_id": "CUST-0000", "role": "parent"},
                     {"group_id": "GRP-Tähti", "customer_id": "CUST-0001", "role": "subsidiary"},
                     {"group_id": "GRP-Tähti", "customer_id": "CUST-0002", "role": "subsidiary"}]
+
+
+def test_a_sale_waiting_on_a_persons_match_says_so_in_both_months():
+    s = sale("IC-1", 300.0, "2025-02-26")
+    p = {**purchase("IC-1", 280.0, "2025-03-03"), "ic_reference": None, "purchase_id": "PUR-1"}
+    matches = [{"purchase_id": "PUR-1", "proposed": "IC-1", "decision": "person", "p": 0.02, "reason": "amount and timing"}]
+
+    february = consolidate("2025-02", MEMBERS, [s], [p], matches)
+    march = consolidate("2025-03", MEMBERS, [s], [p], matches)
+
+    assert [(d["reason"], d["detail"]) for d in february["differences"]] == [
+        ("pending a person's match", "the buyer's line PUR-1, booked 2025-03-03 without a shared reference, "
+                                     "is with a person")]
+    assert [d["reason"] for d in march["differences"]] == ["needs a person"]

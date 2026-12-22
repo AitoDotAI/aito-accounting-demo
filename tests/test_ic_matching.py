@@ -90,3 +90,44 @@ def test_each_feature_combination_is_asked_once():
     match_unreferenced(client, purchases, [sale("SALE-1", 1000.0, "2026-03-15")], NAMES)
 
     assert len(client.queries) == 1
+
+
+# ── One sale, one purchase ──────────────────────────────────────────
+
+SURE = {"exact": 0.92, "le1": 0.5, "le5": 0.2, "more": 0.02}
+
+
+def test_two_purchases_cannot_both_take_one_sale():
+    result = match_unreferenced(ScoringClient(SURE),
+                                [purchase("PUR-1", 1000.0, "2026-03-20", "konsernipalvelut 3/26"),
+                                 purchase("PUR-2", 1000.0, "2026-03-22", "konsernipalvelut 3/26")],
+                                [sale("SALE-1", 1000.0, "2026-03-15")], NAMES)
+
+    by_id = {r["purchase_id"]: r for r in result}
+    assert [r["decision"] for r in result].count("auto") == 1
+    loser = by_id["PUR-2"]
+    assert loser["decision"] == "person" and loser["reason"] == "sale already matched"
+
+
+def test_a_sale_matched_in_one_month_is_not_matched_again_the_next():
+    # Matching runs over every unreferenced purchase, not month by month.
+    result = match_unreferenced(ScoringClient(SURE),
+                                [purchase("PUR-FEB", 1000.0, "2026-02-25", "konsernipalvelut 2/26"),
+                                 purchase("PUR-MAR", 1000.0, "2026-03-05", "konsernipalvelut 2/26")],
+                                [sale("SALE-1", 1000.0, "2026-02-20")], NAMES)
+
+    decided = {r["purchase_id"]: (r["decision"], r["reason"]) for r in result}
+    assert decided["PUR-FEB"][0] == "auto"
+    assert decided["PUR-MAR"] == ("person", "sale already matched")
+
+
+def test_the_two_halves_of_a_split_lot_do_not_both_claim_the_lot():
+    lot = sale("SALE-9", 10_000.0, "2026-03-10", kind="goods", seller="S1", buyer="S3",
+               text="Tavaraerä, tilaus 48213")
+    halves = [purchase("PUR-A", 6_000.0, "2026-03-15", "tavara til 48213", buyer="S3"),
+              purchase("PUR-B", 4_000.0, "2026-03-15", "tavara til 48213", buyer="S3")]
+
+    result = match_unreferenced(ScoringClient({"exact": 0.9, "le1": 0.9, "le5": 0.9, "more": 0.9}), halves, [lot],
+                                {**NAMES, "S3": "Tähti Retail Oy"})
+
+    assert sorted(r["decision"] for r in result) == ["auto", "person"]

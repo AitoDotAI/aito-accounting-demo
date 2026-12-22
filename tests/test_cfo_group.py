@@ -92,3 +92,50 @@ def test_the_endpoint_answers_for_a_known_group(monkeypatch):
     assert body["summary"]["auto"]["lines"] == 1
     groups = TestClient(app_module.app).get("/api/cfo/groups").json()["groups"]
     assert groups == [{"group_id": GID, "parent": "P", "members": ["P", "S1"]}]
+
+
+def test_a_sale_auto_matched_in_february_is_not_offered_again_in_march():
+    feb = {**PURCHASES[1], "purchase_id": "FEB-B", "booked": "2026-02-27", "amount": 500.0}
+    sale_feb = {**SALES[1], "ic_reference": "R9", "booked": "2026-02-20"}
+    mar = {**PURCHASES[1], "purchase_id": "MAR-B", "booked": "2026-03-05", "amount": 500.0}
+    tables = {**TABLES, "intercompany_sales": [SALES[0], sale_feb],
+              "intercompany_purchases": [PURCHASES[0], feb, mar]}
+
+    view = build_ic_view(Client(tables, p=0.9), GID, "2026-03")
+
+    march_line = next(m for m in view["matches"] if m["purchase_id"] == "MAR-B")
+    assert (march_line["decision"], march_line["reason"]) == ("person", "sale already matched")
+
+
+def test_the_group_view_is_cached_like_the_other_cfo_endpoints(monkeypatch):
+    # Up to ~150 _predict calls and a full customers read per load.
+    from fastapi.testclient import TestClient
+    import src.app as app_module
+    from src import cache
+    store = {}
+    monkeypatch.setattr(cache, "get", lambda key: store.get(key))
+    monkeypatch.setattr(cache, "set", lambda key, value, ttl=0, local_only=False: store.__setitem__(key, value))
+    client = Client(TABLES, p=0.9)
+    calls = []
+    original = client.query
+    client.query = lambda body: calls.append(body) or original(body)
+    monkeypatch.setattr(app_module, "_use_v2", True)
+    monkeypatch.setattr(app_module, "v2_client", client)
+    http = TestClient(app_module.app)
+    params = {"group_id": GID, "month": "2026-03"}
+
+    http.get("/api/cfo/group/ic", params=params)
+    http.get("/api/cfo/group/ic", params=params)
+
+    assert len(calls) == 1
+
+
+def test_the_groups_list_refuses_a_read_without_a_total(monkeypatch):
+    from fastapi.testclient import TestClient
+    import src.app as app_module
+    monkeypatch.setattr(app_module, "_use_v2", True)
+    monkeypatch.setattr(app_module, "v2_client", Client(TABLES, total_missing=True))
+
+    body = TestClient(app_module.app).get("/api/cfo/groups").json()
+
+    assert body["groups"] == [] and "total" in body["error"]
