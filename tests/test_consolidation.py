@@ -286,3 +286,13 @@ def test_a_sale_waiting_on_a_persons_match_says_so_in_both_months():
         ("pending a person's match", "the buyer's line PUR-1, booked 2025-03-03 without a shared reference, "
                                      "is with a person")]
     assert [d["reason"] for d in march["differences"]] == ["needs a person"]
+
+
+def test_an_unreferenced_purchase_does_not_name_its_seller_or_kind():
+    # The buyer's books hold only its text, amount and date; naming the seller
+    # or the kind would hand the matcher the answer.
+    _, purchases = intercompany_pairs(GROUP, many_months())
+
+    for p in purchases:
+        if p["ic_reference"] is None:
+            assert p["seller"] is None and p["kind"] is None, p

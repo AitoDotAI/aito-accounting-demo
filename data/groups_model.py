@@ -153,8 +153,10 @@ def _pair(sales, purchases, group, kind, seller, buyer, month, amount, names) ->
                   "seller": seller, "buyer": buyer,
                   "month": month, "amount": round(amount, 2), "booked": issued.isoformat(),
                   "description": seller_text})
-    purchases.append({"purchase_id": f"{reference}-B", "group_id": group["group_id"], "kind": kind,
-                      "seller": seller, "buyer": buyer,
+    purchases.append({"purchase_id": f"{reference}-B", "group_id": group["group_id"],
+                      # Unreferenced, the buyer's line names neither seller nor kind.
+                      "kind": None if unreferenced else kind,
+                      "seller": None if unreferenced else seller, "buyer": buyer,
                       "amount": round(buyer_amount, 2), "booked": booked.isoformat(),
                       # Without the seller's reference the buyer's line is only its own text,
                       # amount and date; `true_reference` is kept for measuring, never matched on.
