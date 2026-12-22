@@ -233,9 +233,20 @@ app = FastAPI(
     version="0.3.0",
 )
 
+def _cors_origins() -> list[str]:
+    """Origins allowed to call the API cross-origin, from CORS_ORIGINS.
+
+    Comma-separated; unset or empty means none. The frontend is served by
+    this app (and proxied through Next.js in development), so its requests
+    are same-origin and need no CORS headers at all. A wildcard here let any
+    other site's script read the API's answers from a visitor's browser.
+    """
+    return [o.strip() for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()]
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_cors_origins(),
     allow_methods=["*"],
     allow_headers=["*"],
     expose_headers=["X-Aito-Ms", "X-Aito-Calls", "X-Aito-Ops"],
@@ -301,13 +312,38 @@ async def validate_customer_middleware(request: Request, call_next):
                 status_code=400,
                 content={"error": "customer_id query parameter is required and must be non-empty"},
             )
-        known = _load_known_customers()
-        if known and cid not in known:
-            return JSONResponse(
-                status_code=400,
-                content={"error": f"unknown customer_id: {cid!r}"},
-            )
+        problem = _unknown_customer_error(cid)
+        if problem:
+            return JSONResponse(status_code=400, content={"error": problem})
     return await call_next(request)
+
+
+def _unknown_customer_error(cid: str) -> str | None:
+    """The roster check shared by query and body customer ids."""
+    known = _load_known_customers()
+    if known and cid not in known:
+        return f"unknown customer_id: {cid!r}"
+    return None
+
+
+def _check_body_customer_id(body: dict) -> None:
+    """The middleware's customer_id check, for an id sent in a JSON body.
+
+    The middleware only sees query parameters. A body id must also be a
+    string: a JSON object such as {"$not": "x"} would otherwise pass a
+    truthiness check and reach the Aito `where` as an operator, matching
+    every other tenant. A missing or empty id is left to the route, which
+    knows whether it needs one.
+    """
+    if "customer_id" not in body:
+        return
+    cid = body["customer_id"]
+    if cid is not None and not isinstance(cid, str):
+        raise HTTPException(400, "customer_id must be a string")
+    if cid:
+        problem = _unknown_customer_error(cid)
+        if problem:
+            raise HTTPException(400, problem)
 
 
 # ── Health / keep-warm ────────────────────────────────────────────
@@ -450,7 +486,7 @@ def list_customers():
         customers.sort(key=lambda c: c.get("invoice_count", 0), reverse=True)
         return {"customers": customers, "total": len(customers)}
     except AitoError as exc:
-        return {"error": str(exc)}
+        return {"error": public_demo.error_text(exc)}
 
 
 # ── Per-customer endpoints ────────────────────────────────────────
@@ -488,16 +524,22 @@ def health():
     from src.rate_limit import DEMO_MODE, MAX_REQUESTS
     cached = cache.get("health")
     if cached:
+        if public_demo.ENABLED:
+            # The entry may have been written by a non-public process sharing
+            # the cache table.
+            cached = {k: v for k, v in cached.items() if k != "aito_url"}
         return cached
     connected = aito.check_connectivity()
     result = {
         "status": roster_status(_load_known_customers()),
         "roster_count": len(_load_known_customers()),
         "aito_connected": connected,
-        "aito_url": config.aito_api_url,
         "demo_mode": DEMO_MODE,
         "rate_limit_per_minute": MAX_REQUESTS,
     }
+    if not public_demo.ENABLED:
+        # Which instance this is matters to a developer, not to a stranger.
+        result["aito_url"] = config.aito_api_url
     # Deliberately NOT stretched by _ttl(): this is a liveness probe that
     # reports aito_connected, so a stale "connected" would mask an outage.
     cache.set("health", result, ttl=60)
@@ -524,7 +566,7 @@ def invoices_by_vendor(
             limit=limit,
         )
     except AitoError as exc:
-        return {"invoices": [], "error": str(exc)}
+        return {"invoices": [], "error": public_demo.error_text(exc)}
 
     rows = []
     for hit in result.get("hits", []):
@@ -553,7 +595,7 @@ def invoices_raw(customer_id: str = Query(...), per_page: int = 20):
     try:
         result = v2_client.search("invoices", {"customer_id": customer_id}, limit=per_page)
     except AitoError as exc:
-        return {"invoices": [], "error": str(exc)}
+        return {"invoices": [], "error": public_demo.error_text(exc)}
 
     rows = []
     for hit in result.get("hits", []):
@@ -716,7 +758,8 @@ def _pair_once(customer_id: str, cache_key: str) -> dict:
             unavailable = isinstance(exc, MatchingUnavailable)
             if my_number is not None:
                 with _pairing_mutex:
-                    attempt["failure"] = (my_number, f"{type(exc).__name__}: {exc}", unavailable)
+                    shown = public_demo.error_text(exc, f"{type(exc).__name__}: {exc}")
+                    attempt["failure"] = (my_number, shown, unavailable)
             if unavailable:
                 # Today's page for a pairing Aito could not answer, rendered at
                 # the edge and stored nowhere. Whether it should be an error
@@ -878,6 +921,7 @@ def matching_explain(customer_id: str = Query(...), transaction_id: str = Query(
 PUBLIC_ACTOR = "demo user"
 
 def _require_rule(body: dict) -> dict:
+    _check_body_customer_id(body)
     rule = body.get("rule") or {}
     conditions, target = rule.get("conditions"), rule.get("target")
     if not (isinstance(conditions, list) and conditions
@@ -1010,7 +1054,7 @@ def rules_drilldown(
         total = int(v2_client.search("invoices", clause_where, limit=0).get("total", 0))
         match_total = int(agree.get("total", 0))
     except AitoError as exc:
-        return {"invoices": [], "error": str(exc)}
+        return {"invoices": [], "error": public_demo.error_text(exc)}
 
     invoices = [to_row(h) for h in disagree.get("hits", [])] + [
         to_row(h) for h in agree.get("hits", [])
@@ -1151,7 +1195,7 @@ def quality_audit(customer_id: str = Query(...), limit: int = 25):
             limit=200,
         )
     except AitoError as exc:
-        return {"error": str(exc), "rows": [], "by_field": {}, "totals": {}}
+        return {"error": public_demo.error_text(exc), "rows": [], "by_field": {}, "totals": {}}
 
     hits = sorted(
         (_public_audit_row(r) for r in recent.get("hits", [])),
@@ -1418,7 +1462,7 @@ def formfill_vendors(customer_id: str = Query(...)):
         vendors = sorted({hit["vendor"] for hit in result.get("hits", [])})
         return {"vendors": vendors}
     except AitoError as exc:
-        return {"vendors": [], "error": str(exc)}
+        return {"vendors": [], "error": public_demo.error_text(exc)}
 
 
 @app.get("/api/formfill/template")
@@ -1475,11 +1519,17 @@ def formfill_templates(customer_id: str = Query(...), limit: int = 6):
 def formfill_predict(body: dict):
     """Predict form fields — live Aito call with customer_id."""
     from src.formfill_service import INPUT_FIELDS
+    _check_body_customer_id(body)
     customer_id = body.get("customer_id", "")
     if not customer_id:
         # Without a customer the approver candidates would be every
         # tenant's staff (td-20260901082623647538).
         raise HTTPException(status_code=400, detail="customer_id is required")
+    # Each value becomes a `where` clause as-is, so only plain values: an
+    # object would be read by Aito as an operator. null is an empty field.
+    for k, v in body.items():
+        if k in INPUT_FIELDS and v is not None and not isinstance(v, (str, int, float, bool)):
+            raise HTTPException(400, f"{k} must be text, a number or a boolean")
     where = {k: v for k, v in body.items() if k in INPUT_FIELDS and v}
     if not where:
         return {"error": "at least one field is required"}
@@ -1509,6 +1559,7 @@ def formfill_submit(body: dict):
     import time
     import uuid
 
+    _check_body_customer_id(body)
     customer_id = body.get("customer_id")
     submissions = body.get("fields", [])
     if not customer_id or not submissions:
@@ -1559,6 +1610,10 @@ def formfill_submit(body: dict):
     return {"logged": len(rows)}
 
 
+# The drawer asks for 5; a request cannot make Aito rank more than this.
+HELP_SEARCH_MAX_LIMIT = 50
+
+
 @app.get("/api/help/search")
 def help_search(
     customer_id: str = Query(...),
@@ -1577,6 +1632,7 @@ def help_search(
     experience is dominated by repeat queries during a session, so
     server-side caching is what makes the drawer responsive.
     """
+    limit = min(limit, HELP_SEARCH_MAX_LIMIT)
     cache_key = derived_key("help_search", customer_id, page, q, limit)
     cached = cache.get(cache_key)
     if cached is not None:
@@ -1593,7 +1649,10 @@ def help_search(
     # Help articles are stable; warmth across a working day matters
     # more than freshness. Bumped 10 min -> 1 hour so the cache
     # survives between drawer interactions.
-    cache.set(cache_key, result, ttl=_ttl(3600))
+    # In the public demo the key is a stranger's raw query, and the second
+    # cache layer is a table on the shared Aito: every new query would be a
+    # delete and an insert there. Keep the answer in this process only.
+    cache.set(cache_key, result, ttl=_ttl(3600), local_only=public_demo.ENABLED)
     return result
 
 
@@ -1601,6 +1660,7 @@ def help_search(
 def help_impression(body: dict):
     """Log that an article was shown (or clicked, if clicked=true)."""
     from src.help_service import log_impression
+    _check_body_customer_id(body)
     log_impression(
         v2_client,
         article_id=body.get("article_id", ""),
@@ -1776,10 +1836,13 @@ def help_stats(customer_id: str = Query(...)):
 
 @app.get("/api/schema")
 def schema():
+    """The raw Aito schema: handy in development, internals on a public demo."""
+    if public_demo.ENABLED:
+        raise HTTPException(status_code=404, detail="Not Found")
     try:
         return v2_client.get_schema()
     except AitoError as exc:
-        return {"error": str(exc)}
+        return {"error": public_demo.error_text(exc)}
 
 
 # ── Serve frontend ────────────────────────────────────────────────
