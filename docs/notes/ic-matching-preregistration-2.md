@@ -88,3 +88,24 @@ arm 3:
 One run, on both images, from the commit that follows this note. The first
 registration and its result are not edited. Anything that goes wrong is a
 dated amendment here.
+
+## Amendment, 2026-12-22, before the run
+
+A dry run without an engine (data and candidates only, no Aito answers
+seen) showed two places where the code would not do what this note means:
+
+- **History candidates.** The training pairs were meant to come from "the
+  same candidate rule as the test". Applied to history as "exclude sales
+  linked by an earlier booking", that leaves 1.9 candidates per history
+  purchase, against 10.7 per test purchase: an easier task than the one
+  tested. History pairs therefore use the 60-day window to the same buyer
+  without excluding linked sales: 11.2 candidates per purchase, 6,718
+  rows. The test candidates are unchanged.
+- **Kind keywords.** Matched as whole tokens, "konsernipalvelumaksu" does
+  not match "konserni", and 243 of 819 lines came out `unknown`. The
+  keywords are stems, so they match as token prefixes: 23 lines are then
+  `unknown` (all typos), and the inferred kind never contradicts the true
+  kind.
+
+Nothing else changes. The arms, the measures and the decision rules
+stand.
