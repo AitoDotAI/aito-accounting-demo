@@ -103,12 +103,42 @@ CUSTOMISATIONS = {
         "6600": ["Online-Werbung", "Messen", "Marketing"],
     },
 }
+# How bookkeepers vary a sub-account's name (customisation, generated): a
+# qualifier for the vendor, site or kind, and abbreviation of the first word.
+# Qualifiers fit the account: a vendor for IT, a site for rent and salaries,
+# something generic otherwise.
+VENDORS = ["AWS", "Azure", "Google", "Microsoft", "Atlassian"]
+SITES = {"fortnox_bas": ["Stockholm", "Göteborg", "Malmö", "Uppsala"], "abacus_kmu": ["Zürich", "Basel", "Bern", "Luzern"]}
+GENERIC = ["extern", "intern", "EU", "övrigt"], ["extern", "intern", "EU", "übrige"]
+TELECOM = ["Telia", "Tele2", "Telenor"]
+VENDOR_BASES = {"6540", "6570"}
+SITE_BASES = {"5010", "7210", "6000", "5000"}
+
+
+def _qualifiers(system: str, parent: str) -> list[str]:
+    if parent in VENDOR_BASES:
+        return VENDORS
+    if parent == "6212":
+        return TELECOM
+    if parent in SITE_BASES:
+        return SITES[system]
+    return GENERIC[0] if system == "fortnox_bas" else GENERIC[1]
+QUALIFIED_SHARE, ABBREVIATED_SHARE = 0.5, 0.2
 CUSTOMISED_PER_ENTITY = (3, 8)
 KEPT_SHARE = (0.75, 0.95)
 
 
 def _rng(*parts: str) -> random.Random:
     return random.Random(int(hashlib.sha256(":".join(parts).encode()).hexdigest()[:16], 16))
+
+
+def _vary(rng: random.Random, qualifiers: list[str], name: str) -> str:
+    words = name.split()
+    if rng.random() < ABBREVIATED_SHARE and len(words[0]) > 6:
+        words[0] = words[0][:rng.randint(4, 6)] + "."
+    if rng.random() < QUALIFIED_SHARE:
+        words.append(rng.choice(qualifiers))
+    return " ".join(words)
 
 
 def base_chart(system: str) -> list[dict]:
@@ -136,7 +166,7 @@ def entity_chart(system: str, entity_id: str) -> list[dict]:
     bases = sorted(CUSTOMISATIONS[system])
     for _ in range(rng.randint(*CUSTOMISED_PER_ENTITY)):
         parent = rng.choice(bases)
-        name = rng.choice(CUSTOMISATIONS[system][parent])
+        name = _vary(rng, _qualifiers(system, parent), rng.choice(CUSTOMISATIONS[system][parent]))
         free = [str(int(parent) + d) for d in range(1, 10) if str(int(parent) + d) not in used]
         if not free:
             continue
