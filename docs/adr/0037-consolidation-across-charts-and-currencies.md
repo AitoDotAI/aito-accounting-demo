@@ -123,6 +123,21 @@ Every rate without a published source is a named assumption, as in ADR
 0036. A test fixture plants a known mismatch of each kind to verify the
 view finds it. Nothing planted is shown as a finding.
 
+## What the evidence supports, and the demo's order (2026-12-22)
+
+- **Chart mapping.** Three pre-registered probes on generated charts
+  (`docs/notes/coa-mapping-result*.md`): Aito beats a two-digit rule but
+  not a fair BM25 name rule. The best Aito shape is the query without the
+  account number plus `$knn` on the name. Mapping is therefore a
+  **supporting step** in the demo: suggestions with `$p` and `$why`,
+  low-`$p` names for a person, and **no comparative claim**. A real mapped
+  chart is the re-test.
+- **Lead the consolidation story with what is measured:**
+  - intercompany recognition and matching, including the Swiss entity,
+    whose chart has no intercompany accounts (ADR 0036, result 2: the rule
+    proposes, Aito gates);
+  - explaining the differences with Phase 1's root cause.
+
 ## Aito usage
 
 - `_predict group_account` (new query on a new table). Its shape is probed
