@@ -56,6 +56,13 @@ Six comparisons on the customised accounts, Holm-corrected:
   further attempt on generated data would be tuning on it. What would
   settle it is a real mapped chart from a client group.
 
+## Conclusion (CPO, 2026-12-22)
+
+On generated charts, a name rule wins. The COA probe line stops here: a
+fourth attempt on generated data would be tuning on it. A real mapped
+chart, for example from one of the prospect's client groups, is the
+re-test.
+
 ## For the demo (unchanged, as decided)
 
 Mapping is shown as suggestions with `$p` and `$why`, and low-`$p` names
