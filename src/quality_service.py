@@ -1,6 +1,7 @@
 """Quality dashboard service — aggregate metrics per customer."""
 
 import json
+from src import public_demo
 from src.aito_client import AitoClient, AitoError
 from src.employee_directory import resolve, tenant_employee_names
 
@@ -589,7 +590,7 @@ def compute_evaluations_matrix(client: AitoClient, customer_id: str) -> dict:
                 },
             })
         except AitoError as exc:
-            return {**t, "error": str(exc),
+            return {**t, "error": public_demo.error_text(exc),
                     "accuracy": 0, "baseAccuracy": 0,
                     "accuracyGain": 0, "testSamples": 0, "geomMeanP": 0}
         return {

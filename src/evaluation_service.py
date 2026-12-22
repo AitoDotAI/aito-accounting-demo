@@ -12,6 +12,7 @@ input_fields, train_pct, limit). 10-minute TTL.
 
 from concurrent.futures import ThreadPoolExecutor
 
+from src import public_demo
 from src.aito_client import AitoClient, AitoError
 
 
@@ -239,7 +240,7 @@ def run_evaluation(
     try:
         result = client.evaluate(query)
     except AitoError as exc:
-        return {"error": str(exc), "query": query}
+        return {"error": public_demo.error_text(exc), "query": query}
 
     import math
     def _safe_float(x: object, default: float = 0.0) -> float:
