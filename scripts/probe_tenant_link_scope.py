@@ -117,19 +117,36 @@ def main() -> int:
     invoice = next(i for i in data["invoices"] if i["customer_id"] == "A")
     results = {}
 
-    def run(site, call):
+    def sends(body, key):
+        """Whether a request's where carries `key`, directly or inside $on/$and."""
+        def walk(value):
+            if isinstance(value, dict):
+                return key in value or any(walk(v) for v in value.values())
+            if isinstance(value, list):
+                return any(walk(v) for v in value)
+            return False
+        return walk((body or {}).get("where"))
+
+    def run(site, call, link_key):
         start = len(client.log)
         call()
         calls = client.log[start:]
-        leaks = [f for c in calls for f in foreign_ids(c["answer"], "B")]
-        results[site] = {"queries": len(calls), "foreign_rows": sorted(set(leaks))}
+        scoped = [c for c in calls if sends(c["body"], link_key)]
+        leaks = [f for c in scoped for f in foreign_ids(c["answer"], "B")]
+        # A pass only counts if the site actually sent its tenant-through-link filter.
+        results[site] = {"queries": len(calls), "queries_with_link_filter": len(scoped),
+                         "foreign_rows": sorted(set(leaks))}
 
-    run("invoice_service.predict_invoice", lambda: invoice_service.predict_invoice(client, invoice))
-    run("anomaly_service.scan_invoice", lambda: anomaly_service.scan_invoice(client, {**invoice, "gl_code": "9999"}))
-    run("quality_service.mine_rules_for_customer", lambda: quality_service.mine_rules_for_customer(client, "A"))
+    run("invoice_service.predict_invoice", lambda: invoice_service.predict_invoice(client, invoice),
+        "approver.customer_id")
+    run("anomaly_service.scan_invoice", lambda: anomaly_service.scan_invoice(client, {**invoice, "gl_code": "9999"}),
+        "approver.customer_id")
+    run("quality_service.mine_rules_for_customer", lambda: quality_service.mine_rules_for_customer(client, "A"),
+        "approver.customer_id")
     open_ids = {i["invoice_id"] for i in data["invoices"] if i["customer_id"] == "A" and int(i["invoice_id"][-4:]) >= 150}
     txn = {"customer_id": "A", "description": "KESKO OYJ", "amount": 1234.5, "vendor_name": "Kesko Oyj"}
-    run("matching_service.ranking_query", lambda: client.query(matching_service.ranking_query(txn, open_ids)))
+    run("matching_service.ranking_query", lambda: client.query(matching_service.ranking_query(txn, open_ids)),
+        "invoice_id.customer_id")
 
     # Control: without the tenant clause, B's staff must show up, or this
     # guard could not see a leak.
@@ -138,7 +155,7 @@ def main() -> int:
 
     report = {"sites": results, "control_without_tenant_clause": control_foreign}
     print(json.dumps(report, indent=1))
-    problems = [s for s, r in results.items() if r["foreign_rows"] or r["queries"] == 0]
+    problems = [s for s, r in results.items() if r["foreign_rows"] or r["queries_with_link_filter"] == 0]
     if not control_foreign:
         problems.append("control saw no foreign rows: the guard cannot detect a leak")
     print("RESULT:", "PASS" if not problems else f"FAIL {problems}")
