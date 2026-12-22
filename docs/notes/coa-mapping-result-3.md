@@ -1,7 +1,9 @@
 # Result 3: three Aito shapes for COA mapping, registered together
 
 **Run:** 51094243885, 2026-12-22, from commit 01fbd00, as pre-registered in
-`coa-mapping-preregistration-3.md`. Fresh data (seed
+`coa-mapping-preregistration-3.md` (registered in b9e2ab3). Those commits
+were rebased when merging; the originals are kept on the branch
+`archive/coa-mapping-3-as-registered`. Fresh data (seed
 `prereg3-2026-12-22`): 168 customised test accounts, 83 with a new name,
 17 whose number misleads. Identical on ghcr.io/aitohq/aito v2.12.0 and
 v2.13.3, except arm A3 (one point apart; both shown). `$knn` (A2) ran on
