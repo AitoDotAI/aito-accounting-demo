@@ -1148,7 +1148,9 @@ def cfo_report(customer_id: str = Query(...), month: str | None = None):
     if cached:
         return cached
     try:
-        result = build_report(v2_client, customer_id, month, invoices=_cfo_invoices(customer_id))
+        # The lift column only on the v2 API; see cfo_report.LIFT_NEEDS_V2.
+        result = build_report(v2_client, customer_id, month, invoices=_cfo_invoices(customer_id),
+                              with_lift=_use_v2)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from None
     except (AitoError, RuntimeError) as exc:

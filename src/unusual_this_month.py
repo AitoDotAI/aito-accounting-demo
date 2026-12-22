@@ -15,6 +15,10 @@ from src.spend_report import shift_month
 # the month. In the fixture 20% of tenant-months reach it (ADR 0033).
 MIN_INVOICES_FOR_LIFT = 20
 
+# Every value of the field in the tenant's history, not Aito's default few:
+# a value left out would read "not unusual" without having been asked.
+RELATE_LIMIT = 1000
+
 
 def month_range(month: str) -> dict:
     # `invoice_date` is a String "YYYY-MM-DD"; a $gte/$lt range on it selects
@@ -36,22 +40,21 @@ def unusual_this_month(client, customer_id: str, month: str, field: str,
     if invoices_in_month < MIN_INVOICES_FOR_LIFT:
         return {"lifts": {}, "too_few_invoices": True, "min_invoices": MIN_INVOICES_FOR_LIFT}
 
-    response = client.query({
-        "from": "invoices",
-        # The scope is the tenant's BOOKED invoices, as in the euro sums: a
-        # pending invoice is not in the books, and the generator dates them
-        # all in the last weeks, so counting them dilutes those months
-        # (probe-relate-month.yml: 9.2 -> 3.5). Two conditions in the scope
-        # are verified by the same probe.
-        "where": {"$on": [month_range(month), {"customer_id": customer_id, "routed": True}]},
-        "relate": [field],
-        "select": ["related", "lift", "fs"],
-        "orderBy": "lift",
-        "limit": 50,
-    })
+    # `relate_features` sends `{"$on": [<month>, <scope>]}` on either API.
+    # The scope is the tenant's BOOKED invoices, as in the euro sums: a
+    # pending invoice is not in the books, and the generator dates them all
+    # in the last weeks, so counting them dilutes those months
+    # (probe-relate-month.yml: 9.2 -> 3.5). Two conditions in the scope are
+    # verified by the same probe.
+    response = client.relate_features(
+        "invoices", {"customer_id": customer_id, "routed": True}, month_range(month), [field],
+        limit=RELATE_LIMIT)
     lifts = {}
     for hit in response.get("hits", []):
         value = hit["related"][field]
+        # v1 answers {"vendor": {"$has": "X"}}, v2 {"vendor": "X"}.
+        if isinstance(value, dict):
+            value = value["$has"]
         lifts[value] = {
             "lift": round(hit["lift"], 2),
             "in_month": int(hit["fs"]["fOnCondition"]),

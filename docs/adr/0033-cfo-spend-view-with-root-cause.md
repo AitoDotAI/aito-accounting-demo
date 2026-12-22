@@ -22,6 +22,15 @@ payments matched to them. There is no revenue, no receivables, no budget
 and no cash balance. A view built on it today is a **spend** view, and it
 says so. Calling it a P&L would claim revenue that does not exist.
 
+**Booked invoices only.** About 12% of the fixture's invoices are not
+yet coded (`routed: false`), and the generator dates all of them in the
+last 45 days. Counted as spend, they make March and April 2026 look two
+to three times higher for every tenant. That spike is an artefact of the
+data, not a business effect. In real books an invoice waiting for coding
+is not booked to an account yet. So the view counts booked invoices, and
+names the pending ones separately ("629 invoices are waiting for
+coding"). The `_relate` scope does the same.
+
 ## Decision
 
 One page, `/cfo`, for the selected tenant and month. Five steps, top down.
@@ -40,8 +49,8 @@ Each step labels what kind of answer it is.
 3. **Why it moved.** Two columns side by side, never merged:
    - **Euros** (ranks the drivers): the exact change, split by account,
      vendor and cost centre. The rows add up to the total change.
-   - **Unusual for this tenant** (Aito `_relate`): how much more often a
-     vendor, category or cost centre appears in this month than in the
+   - **Unusual for this tenant** (Aito `_relate`): how much more often an
+     account, vendor or cost centre appears in this month than in the
      tenant's other months, as a lift. `_relate` measures rows, not
      euros. A driver can be large in euros and ordinary in lift (a
      regular vendor billing more), or unusual in lift and small in euros
@@ -72,21 +81,27 @@ needs no per-tenant setup.
 
 ## Aito usage
 
-- `_relate` for step 3, scoped to the tenant with the `$on` proposition
-  already in the cheatsheet: `"where": {"$on": [{<this month>},
-  {"customer_id": T}]}`, relating `vendor`, `category` and `cost_centre`.
-  The lift is then "in this month, given this tenant", not against every
-  tenant's base rate.
-- How "this month" is written is **not yet verified**. It is either a
-  range on `invoice_date` (`$gte` / `$lt` on the stored type) or a new
-  `period` field (`YYYY-MM`). A new field changes the `invoices` schema,
-  which means a shared re-upload, and that is Antti's call. So the range
-  form is tried first. Both are probed before anything is built on them
-  (prime directive 3). The probe runs in GitHub Actions against the
-  public Aito image as a service container: manual trigger, loopback
-  only, synthetic rows only, no secrets. It copies the pattern of
-  aito-shopify's `probe-in-operator.yml`.
-- `$why` for step 4 comes from the existing anomaly service, unchanged.
+- `_relate` for step 3, with the `$on` proposition "this month GIVEN
+  this tenant's booked invoices": `"where": {"$on": [{"invoice_date":
+  {"$gte": "2026-03-01", "$lt": "2026-04-01"}}, {"customer_id": T,
+  "routed": true}]}`, relating `gl_code`, `vendor` and `cost_centre` (the
+  same fields the euros are split by). The lift is then measured against
+  the tenant's own other months, not against every tenant's base rate.
+- Verified before building, on the public Aito image (v2.12.0 as on
+  shared, and v2.13.3) in a manual GitHub Actions job with synthetic rows
+  (`.github/workflows/probe-relate-month.yml`, runs 51040109324 and
+  51041807112). The String date range selects exactly the month, so no
+  `period` column and no shared re-upload are needed. A vendor new in the
+  tenant's month gets lift 9.2. Two forms read it as ordinary: the tenant
+  as plain `where` evidence gives 1.4, and leaving unbooked rows in the
+  scope gives 3.5. The pattern is in the cheatsheet.
+- The lift column is shown on the **v2 API only**. On v1 the same `$on`
+  body returned counts that do not describe the month (run 51042679462).
+  On the v1 path, which is production's default, the column says "needs
+  the Aito v2 API", and the euros are unchanged.
+- `$why` for step 4 comes from the anomaly service's GL prediction. The
+  flag now keeps that `$why`, with the value and probability it explains,
+  instead of dropping it after scoring.
 - Steps 1, 2 and the euro column of step 3 are plain arithmetic over the
   tenant's own invoices and use no Aito query. That is deliberate: a sum
   should be exact, and dressing it as a prediction would mislead.

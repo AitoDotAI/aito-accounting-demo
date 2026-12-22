@@ -45,18 +45,18 @@ class FakeClient:
         self.total = total
         self.relates = []
 
-    def query(self, body):
-        if "relate" in body:
-            self.relates.append(body)
-            field = body["relate"][0]
-            value = {"vendor": "Uusi Toimittaja Oy", "cost_centre": "CC-400", "gl_code": "5400"}[field]
-            return {"hits": [{"related": {field: value}, "lift": 7.5,
-                              "fs": {"f": 8.0, "fOnCondition": 8.0, "fCondition": 38.0, "n": 728.0}}]}
-        assert body["from"] == "invoices" and body["where"] == {"customer_id": TENANT}
-        return {"hits": self.rows, "total": self.total if self.total is not None else len(self.rows)}
+    def relate_features(self, table, population_where, target, relate_fields, limit=None):
+        self.relates.append((population_where, target, relate_fields))
+        field = relate_fields[0]
+        value = {"vendor": "Uusi Toimittaja Oy", "cost_centre": "CC-400", "gl_code": "5400"}[field]
+        return {"hits": [{"related": {field: value}, "lift": 7.5,
+                          "fs": {"f": 8.0, "fOnCondition": 8.0, "fCondition": 38.0, "n": 728.0}}]}
 
     def search(self, table, where, limit=10):
-        return {"hits": [], "total": 0}
+        if table == "overrides":
+            return {"hits": [], "total": 0}
+        assert table == "invoices" and where == {"customer_id": TENANT}
+        return {"hits": self.rows[:limit], "total": self.total if self.total is not None else len(self.rows)}
 
 
 def test_a_truncated_invoice_fetch_fails_loudly():
@@ -129,3 +129,15 @@ def test_spend_counts_booked_invoices_and_names_the_pending_ones():
 
     assert report["spend"]["spend"] == 3000.0
     assert report["pending"] == {"invoices": 1, "amount": 99999.0}
+
+
+def test_without_the_v2_api_the_lift_column_says_so_and_asks_aito_nothing():
+    # On v1, `$on` with a two-condition scope returns counts that do not
+    # describe the month (probe run 51042679462), so no number is shown.
+    client = FakeClient(history())
+
+    report = build_report(client, TENANT, "2026-03", with_lift=False)
+
+    assert client.relates == []
+    assert report["drivers"]["vendor"]["lift_unavailable"] == "needs the Aito v2 API"
+    assert report["drivers"]["vendor"]["rows"][0]["unusual"] is None

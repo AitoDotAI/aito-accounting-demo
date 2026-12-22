@@ -56,7 +56,7 @@ const FIELD_LABELS: Record<DriverField, string> = { gl_code: "Account", vendor: 
 
 interface Unusual { lift: number; in_month: number; invoices_in_month: number }
 interface Driver { key: string; this_month: number; previous_month: number; change: number; unusual: Unusual | null }
-interface DriverSet { rows: Driver[]; too_few_invoices: boolean; min_invoices: number }
+interface DriverSet { rows: Driver[]; too_few_invoices: boolean; min_invoices: number | null; lift_unavailable: string | null }
 interface Versus { month: string; spend: number; change: number }
 interface Report {
   month: string | null;
@@ -237,7 +237,9 @@ export default function CfoPage() {
                       {signed(d.change)}
                     </td>
                     <td style={{ color: "var(--text2)" }}>
-                      {drivers.too_few_invoices
+                      {drivers.lift_unavailable
+                        ? <span style={{ color: "var(--text3)" }}>{drivers.lift_unavailable}</span>
+                        : drivers.too_few_invoices
                         ? <span style={{ color: "var(--text3)" }}>too few invoices to say</span>
                         : d.unusual
                           ? <span title={`${d.unusual.in_month} of ${d.unusual.invoices_in_month} invoices this month`}>

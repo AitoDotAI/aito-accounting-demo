@@ -69,6 +69,17 @@ class TestQueryBodies:
         assert client.body["relate"] == ["amount_band"]
         assert "fs" in client.body["select"]
 
+    def test_relate_features_passes_a_limit_when_given(self):
+        # Without one Aito returns only its default number of values.
+        client = _CapturingClient()
+        client.relate_features("invoices", {"vendor": "X"}, {"gl_code": "1600"}, ["amount_band"], limit=1000)
+        assert client.body["limit"] == 1000
+
+    def test_relate_features_sends_no_limit_by_default(self):
+        client = _CapturingClient()
+        client.relate_features("invoices", {"vendor": "X"}, {"gl_code": "1600"}, ["amount_band"])
+        assert "limit" not in client.body
+
     def test_search_count_uses_limit_zero(self):
         client = _CapturingClient()
         client.search("invoices", {"customer_id": "C"}, limit=0)

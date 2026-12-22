@@ -22,8 +22,6 @@ DRIVER_FIELDS = ("gl_code", "vendor", "cost_centre")
 TOP_DRIVERS = 8
 # More than the largest tenant holds (16,000 in the fixture).
 MAX_TENANT_INVOICES = 50000
-INVOICE_FIELDS = ["invoice_id", "customer_id", "invoice_date", "amount", "gl_code",
-                  "vendor", "category", "cost_centre", "routed"]
 
 KINDS = {"spend": "sum", "forecast": "arithmetic", "drivers": "sum",
          "unusual": "aito_relate", "lines": "aito_predict"}
@@ -35,8 +33,7 @@ def tenant_invoices(client, customer_id: str) -> list[dict]:
     Raises when the answer is cut short: a sum over part of a month is a
     wrong number, not an approximate one.
     """
-    result = client.query({"from": "invoices", "where": {"customer_id": customer_id},
-                           "select": INVOICE_FIELDS, "limit": MAX_TENANT_INVOICES})
+    result = client.search("invoices", {"customer_id": customer_id}, limit=MAX_TENANT_INVOICES)
     hits = result.get("hits", [])
     total = result.get("total", len(hits))
     if total > len(hits):
@@ -51,9 +48,19 @@ def booked(invoices: list[dict]) -> list[dict]:
     return [inv for inv in invoices if inv.get("routed", True)]
 
 
+# Why the lift column can be empty on the v1 API: there, `$on` with the
+# two-condition scope returned counts that do not describe the month (the
+# month's size changed from one hit to the next; probe run 51042679462).
+LIFT_NEEDS_V2 = "needs the Aito v2 API"
+
+
 def build_report(client, customer_id: str, month: str | None = None,
-                 invoices: list[dict] | None = None) -> dict:
-    """Steps 1-3 for `month` (default: the tenant's latest month)."""
+                 invoices: list[dict] | None = None, with_lift: bool = True) -> dict:
+    """Steps 1-3 for `month` (default: the tenant's latest month).
+
+    `with_lift=False` leaves out the `_relate` column, for a client on the
+    v1 API; the euros are the same either way.
+    """
     everything = tenant_invoices(client, customer_id) if invoices is None else invoices
     invoices = booked(everything)
     months = monthly_spend(invoices)
@@ -68,12 +75,16 @@ def build_report(client, customer_id: str, month: str | None = None,
     comparison = month_comparison(months, month)
     drivers = {}
     for field in DRIVER_FIELDS:
-        unusual = unusual_this_month(client, customer_id, month, field, comparison["invoices"])
+        if with_lift:
+            unusual = unusual_this_month(client, customer_id, month, field, comparison["invoices"])
+        else:
+            unusual = {"lifts": {}, "too_few_invoices": False, "min_invoices": None}
         rows = spend_drivers(invoices, month, field)[:TOP_DRIVERS]
         for row in rows:
             row["unusual"] = unusual["lifts"].get(row["key"])
         drivers[field] = {"rows": rows, "too_few_invoices": unusual["too_few_invoices"],
-                          "min_invoices": unusual["min_invoices"]}
+                          "min_invoices": unusual["min_invoices"],
+                          "lift_unavailable": None if with_lift else LIFT_NEEDS_V2}
 
     month_lines = [inv for inv in invoices if month_of(inv) == month]
     pending = [inv for inv in everything if not inv.get("routed", True) and month_of(inv) == month]

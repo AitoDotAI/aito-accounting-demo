@@ -241,6 +241,7 @@ class AitoV2Client:
         population_where: dict,
         target: dict,
         relate_fields: list[str],
+        limit: int | None = None,
     ) -> dict:
         """Relate features to a target within a sub-population (ADR 0015 diagnostic).
 
@@ -253,15 +254,17 @@ class AitoV2Client:
         including the *exception* values that never co-occur with the target —
         the same shape v1 returns — so `interpret_diagnosis` consumes it directly.
         """
-        return self.query(
-            {
-                "from": table,
-                "where": {"$on": [target, as_conjunction(population_where)]},
-                "relate": relate_fields,
-                "select": ["related", "lift", "fs"],
-                "orderBy": "lift",
-            }
-        )
+        query = {
+            "from": table,
+            "where": {"$on": [target, as_conjunction(population_where)]},
+            "relate": relate_fields,
+            "select": ["related", "lift", "fs"],
+            "orderBy": "lift",
+        }
+        if limit is not None:
+            # Without it Aito returns only its default number of values.
+            query["limit"] = limit
+        return self.query(query)
 
     def optimize(self, name: str) -> dict:
         """Rebuild a collection's index after a bulk load.

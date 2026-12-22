@@ -7,18 +7,21 @@ the tenant as plain evidence instead, every tenant's base rate dilutes the
 lift and a vendor new to this tenant reads as ordinary.
 """
 
-from src.unusual_this_month import MIN_INVOICES_FOR_LIFT, unusual_this_month
+from src.unusual_this_month import MIN_INVOICES_FOR_LIFT, RELATE_LIMIT, unusual_this_month
 
 TENANT = "CUST-0000"
 
 
 class RelateClient:
+    """Records the query the way both Aito clients build it in relate_features."""
+
     def __init__(self, hits):
         self.hits = hits
         self.queries = []
 
-    def query(self, body):
-        self.queries.append(body)
+    def relate_features(self, table, population_where, target, relate_fields, limit=None):
+        self.queries.append({"from": table, "where": {"$on": [target, population_where]},
+                             "relate": relate_fields, "limit": limit})
         return {"hits": self.hits}
 
 
@@ -40,6 +43,25 @@ def test_the_month_is_scoped_to_the_tenant_with_on():
         {"customer_id": TENANT, "routed": True},
     ]}
     assert client.queries[0]["relate"] == ["vendor"]
+
+
+def test_every_value_in_the_month_is_asked_for_not_the_default_few():
+    # A vendor past the result limit would read "not unusual" unasked.
+    client = RelateClient([])
+
+    unusual_this_month(client, TENANT, "2026-03", "vendor", invoices_in_month=40)
+
+    assert client.queries[0]["limit"] == RELATE_LIMIT >= 500
+
+
+def test_the_v1_shape_of_a_related_value_is_read_too():
+    # v1 answers {"vendor": {"$has": "X"}}, v2 {"vendor": "X"}.
+    client = RelateClient([{"related": {"vendor": {"$has": "Uusi Toimittaja Oy"}}, "lift": 9.2,
+                            "fs": {"fOnCondition": 10.0, "fCondition": 40.0}}])
+
+    result = unusual_this_month(client, TENANT, "2026-03", "vendor", invoices_in_month=40)
+
+    assert "Uusi Toimittaja Oy" in result["lifts"]
 
 
 def test_each_value_carries_its_lift_and_counts():
