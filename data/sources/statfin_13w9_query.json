@@ -1,0 +1,6 @@
+{"query":[
+ {"code":"timeperiod_y","selection":{"filter":"item","values":["2024"]}},
+ {"code":"toimiala_79_20180101","selection":{"filter":"item","values":["SSS","C","F","G","H","J","M"]}},
+ {"code":"konsernin_jasen_2_20180101","selection":{"filter":"item","values":["SSS","1"]}},
+ {"code":"contentscode","selection":{"filter":"item","values":["oik_Yritysten_Lukumaara","oik_Liikevaihto","oik_Henkmaara"]}}
+],"response":{"format":"json-stat2"}}
