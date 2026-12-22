@@ -201,6 +201,10 @@ def main():
     results["6c_relate_capex_excluded_and_not"] = relate(
         {"$on": [month_range, {"$and": [{"customer_id": TENANT}, {"routed": True},
                                         {"$not": {"gl_code": "1600"}}]}]}, table=capex_table)
+    # 6d: the exact body the app's v2 client sends (as_conjunction of the flat scope).
+    results["6d_relate_capex_excluded_as_the_client_sends_it"] = relate(
+        {"$on": [month_range, {"$and": [{"customer_id": TENANT}, {"routed": True},
+                                        {"gl_code": {"$not": "1600"}}]}]}, table=capex_table)
 
     print(json.dumps(results, indent=2, ensure_ascii=False))
 
