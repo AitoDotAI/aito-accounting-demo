@@ -308,6 +308,39 @@ instead of materializing the subquery — ~50× faster (138 ms vs 7 s,
 verified). `$patterns` still needs the nested `from` above; this trick is
 for ordinary relate (e.g. rule diagnostics, ADR 0015).
 
+**What is unusual in one tenant's month (ADR 0033):** a plain `_relate`
+whose condition is the month and whose scope is the tenant's booked rows:
+```json
+{
+  "from": "invoices",
+  "where": { "$on": [
+    { "invoice_date": { "$gte": "2026-03-01", "$lt": "2026-04-01" } },
+    { "customer_id": "CUST-0000", "routed": true }
+  ] },
+  "relate": ["vendor"],
+  "select": ["related", "lift", "fs"]
+}
+```
+A `$gte`/`$lt` range on the String `invoice_date` selects exactly the
+month, so no `period` column is needed. Verified on v2.12.0 and v2.13.3
+with synthetic rows (`.github/workflows/probe-relate-month.yml`). A
+vendor new in the tenant's month got lift 9.2 over n = the tenant's rows.
+With the tenant as plain `where` evidence instead, n was every tenant's
+rows and the lift fell to 1.4, because another tenant buys that vendor
+every month. Leaving unbooked rows in the scope diluted it to 3.5. Two
+conditions in the scope work, flat or as `$and`. Excluding one account
+from the scope works too: `"gl_code": {"$not": "1600"}`, flat, inside
+`$and`, or as `{"$not": {"gl_code": "1600"}}` (verified on v2). Without it, a
+capex vendor in the month took the top lift. `_relate` counts rows,
+not euros, so rank money by a sum and show the lift beside it.
+
+**On v1 this is not the same query.** The identical `$on` body sent to
+`/api/v1/_relate` on a legacy table returned the new vendor at lift 4.3, not
+9.2. Its `fCondition` changed from hit to hit (80, then 460), where v2
+reports the month's 40 for every hit. Unexplained, so the CFO view shows the
+lift on v2 only. Also: without a `limit`, v1 `_relate` returned 10 values.
+Pass `limit` whenever every value matters.
+
 **Gotchas:**
 - `$related.k` defaults to 32 and is a focus cap, *not* a result limit
   — use the outer `limit` for row count.

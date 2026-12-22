@@ -8,11 +8,11 @@ No separate anomaly model needed. The same _predict engine used for
 routing doubles as an anomaly detector.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from src.aito_client import AitoClient, AitoError
 from src.employee_directory import resolve, tenant_employee_names
-from src.invoice_service import GL_LABELS
+from src.invoice_service import GL_LABELS, _extract_why_factors
 
 
 @dataclass
@@ -26,9 +26,16 @@ class AnomalyFlag:
     category: str  # "gl_mismatch", "amount_outlier", "unfamiliar", "approver"
     anomaly_score: float
     severity: str  # "high", "medium", "low"
+    # The GL prediction's $why: the evidence for the account Aito expected.
+    why: list = field(default_factory=list)
+    why_value: str | None = None  # the account the $why argues for
+    why_p: float | None = None    # and its probability
 
-    def to_dict(self) -> dict:
-        return {
+    def to_dict(self, with_why: bool = False) -> dict:
+        """`with_why` adds the GL prediction's $why. Only a caller that has
+        joined the overrides may ask for it: a person's correction outdates
+        the explanation (src/cfo_lines.py does; scan_all does not)."""
+        out = {
             "invoice_id": self.invoice_id,
             "vendor": self.vendor,
             "amount": self.amount,
@@ -39,6 +46,9 @@ class AnomalyFlag:
             "anomaly_score": round(self.anomaly_score, 2),
             "severity": self.severity,
         }
+        if with_why:
+            out.update(why=self.why, why_value=self.why_value, why_p=self.why_p)
+        return out
 
 
 def classify_severity(score: float) -> str:
@@ -188,6 +198,9 @@ def scan_invoice(client: AitoClient, invoice: dict) -> AnomalyFlag | None:
         category=category,
         anomaly_score=anomaly_score,
         severity=classify_severity(anomaly_score),
+        why=_extract_why_factors(gl_top.get("$why")) if gl_top else [],
+        why_value=gl_predicted if gl_top else None,
+        why_p=round(gl_p, 4) if gl_top else None,
     )
 
 

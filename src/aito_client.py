@@ -414,6 +414,7 @@ class AitoClient:
         population_where: dict,
         target: dict,
         relate_fields: list[str],
+        limit: int | None = None,
     ) -> dict:
         """Relate features to a target *within a sub-population* — the
         diagnostic behind "why does this rule have exceptions?".
@@ -441,6 +442,9 @@ class AitoClient:
             "select": ["related", "lift", "fs"],
             "orderBy": "lift",
         }
+        if limit is not None:
+            # Without it Aito returns only its default number of values.
+            query["limit"] = limit
         return self._request("POST", "/_relate", json=query)
 
     def match(self, table: str, where: dict, match_field: str, limit: int = 5) -> dict:

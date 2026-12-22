@@ -229,3 +229,16 @@ class TestSearch:
 
         body = json.loads(httpx_mock.get_request().content)
         assert body["limit"] == 5
+
+
+def test_relate_features_passes_a_limit_when_given(httpx_mock):
+    # Without one Aito returns only its default number of values.
+    import json
+    httpx_mock.add_response(url="https://test.aito.app/db/demo/api/v1/_relate", json={"hits": []})
+
+    AitoClient(TEST_CONFIG).relate_features(
+        "invoices", {"vendor": "X"}, {"gl_code": "1600"}, ["amount_band"], limit=1000)
+
+    body = json.loads(httpx_mock.get_request().content)
+    assert body["limit"] == 1000
+    assert body["where"] == {"$on": [{"gl_code": "1600"}, {"vendor": "X"}]}

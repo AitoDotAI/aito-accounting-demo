@@ -76,7 +76,7 @@ test("resolving the customer before the first render does not break hydration", 
 const PAGES = [
   "/invoices/", "/matching/", "/anomalies/", "/formfill/", "/rulemining/", "/integrations/",
   "/quality/overview/", "/quality/predictions/", "/quality/evaluations/",
-  "/quality/overrides/", "/quality/rules/",
+  "/quality/overrides/", "/quality/rules/", "/cfo/",
 ];
 
 for (const path of PAGES) {

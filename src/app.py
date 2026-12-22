@@ -10,6 +10,7 @@ Form Fill calls Aito live. Other views can use pre-computed data
 
 import json
 import os
+import re
 import threading
 from pathlib import Path
 
@@ -1123,6 +1124,75 @@ def anomalies_scan(customer_id: str = Query(...)):
     result = scan_all(v2_client, customer_id=customer_id)
     cache.set(cache_key, result, ttl=_ttl(300))
     return result
+
+
+def _cfo_invoices(customer_id: str) -> list[dict]:
+    """The tenant's invoices for the CFO view, cached in this process only.
+
+    Up to 16,000 rows per tenant: too large for the shared cache table.
+    """
+    from src.cfo_report import tenant_invoices
+    key = page_cache_key("cfo_invoices", customer_id)
+    cached = cache.get(key)
+    if cached is None:
+        cached = tenant_invoices(v2_client, customer_id)
+        cache.set(key, cached, ttl=_ttl(600), local_only=True)
+    return cached
+
+
+_MONTH = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+
+
+def _require_month(month: str) -> None:
+    if not _MONTH.fullmatch(month):
+        raise HTTPException(400, f"month must be YYYY-MM, got {month!r}")
+
+
+@app.get("/api/cfo/report")
+def cfo_report(customer_id: str = Query(...), month: str | None = None):
+    """The CFO spend view for one tenant and month (ADR 0033, steps 1-3)."""
+    from src.cfo_report import build_report
+    if month is not None:
+        _require_month(month)
+    key = derived_key("cfo_report", customer_id, month or "latest")
+    cached = cache.get(key)
+    if cached:
+        return cached
+    try:
+        # The lift column only on the v2 API; see cfo_report.LIFT_NEEDS_V2.
+        result = build_report(v2_client, customer_id, month, invoices=_cfo_invoices(customer_id),
+                              with_lift=_use_v2)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    except (AitoError, RuntimeError) as exc:
+        return {"error": public_demo.error_text(exc)}
+    cache.set(key, result, ttl=_ttl(600), local_only=True)
+    return result
+
+
+@app.get("/api/cfo/lines")
+def cfo_lines(customer_id: str = Query(...), month: str = Query(...),
+              field: str = Query(...), key: str = Query(...)):
+    """The lines behind one driver, each checked, and the euros at stake (steps 4-5).
+
+    The scan is cached; the override join is not. A line corrected after the
+    scan must lose its $why on the very next request.
+    """
+    from src.cfo_lines import overridden_invoice_ids
+    from src.cfo_report import scan_driver_lines, with_overrides
+    _require_month(month)
+    cache_key = derived_key("cfo_lines", customer_id, month, field, key)
+    try:
+        scanned = cache.get(cache_key)
+        if not scanned:
+            scanned = scan_driver_lines(v2_client, customer_id, month, field, key,
+                                        invoices=_cfo_invoices(customer_id))
+            cache.set(cache_key, scanned, ttl=_ttl(600), local_only=True)
+        return with_overrides(scanned, overridden_invoice_ids(v2_client, customer_id))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    except (AitoError, RuntimeError) as exc:
+        return {"error": public_demo.error_text(exc)}
 
 
 @app.get("/api/quality/overview")
