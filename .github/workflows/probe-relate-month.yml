@@ -12,7 +12,7 @@ on:
       probe:
         description: Which probe script to run (scripts/probe_<name>.py)
         type: choice
-        options: [relate_month, ic_matching, ic_matching_hard, ic_matching_features, coa_mapping, coa_mapping_drift, coa_mapping_3]
+        options: [relate_month, ic_matching, ic_matching_hard, ic_matching_features, coa_mapping, coa_mapping_drift, coa_mapping_3, tenant_link_scope]
         default: relate_month
 
 jobs:
@@ -51,5 +51,20 @@ jobs:
           done
           echo "engine did not come up in 120 s" >&2; docker ps -a >&2 || true; exit 1
 
+      # Probes that exercise the app's own service code need its dependencies;
+      # the others run on the standard library, as they were registered.
+      - name: Install the app's dependencies
+        if: inputs.probe == 'tenant_link_scope'
+        run: pip install uv && uv sync --frozen
+
       - name: Run the probe
-        run: AITO_PROBE_URL=http://127.0.0.1:19851 python scripts/probe_${{ inputs.probe }}.py
+        env:
+          AITO_PROBE_URL: http://127.0.0.1:19851
+          AITO_API_URL: http://127.0.0.1:19851
+          AITO_API_KEY: local-auth-disabled
+        run: |
+          if [ "${{ inputs.probe }}" = "tenant_link_scope" ]; then
+            uv run python scripts/probe_${{ inputs.probe }}.py
+          else
+            python scripts/probe_${{ inputs.probe }}.py
+          fi
