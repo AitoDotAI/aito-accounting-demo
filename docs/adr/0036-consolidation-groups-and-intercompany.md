@@ -115,6 +115,28 @@ every group-month gives 503 timing differences and 44 amount differences
 (1.9% of lines, against the 2% assumption). Elimination removes exactly
 what both sides booked in every group-month.
 
+## Lines without a shared reference (2026-12-22)
+
+About a third of intercompany purchases (`ASSUMPTIONS["unreferenced_share"]`,
+an assumption) are booked by the buyer with only its own clerk text, the
+amount and the date. `src/ic_matching.py` pairs them with the hybrid that
+was pre-registered and measured (`docs/notes/ic-matching-result-2.md`).
+The rule proposes the seller's line, and Aito's `_predict is_match` on the
+labelled `ic_pairs` table scores it. At **0.80** or above the pair is
+matched automatically and eliminated like a referenced one. Below that it
+is listed as "needs a person", with the likeliest line and how it differs.
+A test checks that the app's rule and features are the measured ones on
+the probe's own data.
+
+On the real fixture, 704 of 2,376 purchases (29.6%) carry no reference,
+and the training table has 3,907 pairs. How many of the 704 the hybrid
+matches automatically is not measured here: that needs an engine with this
+data.
+
+**For Antti:** 0.80 is a new product threshold, the one measured in
+result 2 (198/198 correct above it on synthetic data). The CPO approved it
+for the demo with the synthetic-data caveat on screen.
+
 ## Aito usage
 
 None in this design. The follow-up (matching intercompany pairs without a

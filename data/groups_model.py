@@ -18,6 +18,7 @@ published source is in ASSUMPTIONS, named as one.
 import csv
 import hashlib
 import random
+import unicodedata
 from collections import defaultdict
 from datetime import date, timedelta
 from pathlib import Path
@@ -57,7 +58,19 @@ ASSUMPTIONS = {
         "value": 0.02, "source": "assumption",
         "why": "a few lines are booked by the buyer for a different amount (a corrected invoice "
                "not yet matched)"},
+    "unreferenced_share": {
+        "value": 0.30, "source": "assumption",
+        "why": "no published figure for how often a buyer books an intercompany invoice without the "
+               "seller's reference; a third, so the matcher has real work"},
+    "clerk_text": {
+        "value": {"name_left_out": 0.20, "typo": 0.10, "order_whole": 0.50, "order_truncated": 0.30},
+        "source": "assumption",
+        "why": "how a clerk retypes the seller's text, as pre-registered for the matching probe "
+               "(docs/notes/ic-matching-preregistration.md)"},
 }
+MONTH_FI = ["tammikuu", "helmikuu", "maaliskuu", "huhtikuu", "toukokuu", "kesäkuu", "heinäkuu",
+            "elokuu", "syyskuu", "lokakuu", "marraskuu", "joulukuu"]
+MONTH_EN = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
 
 
 def rng_for(*parts: str) -> random.Random:
@@ -93,7 +106,8 @@ def form_groups(customers: list[dict], spend: dict[str, float],
 
 def intercompany_pairs(group: dict, revenue: dict[str, dict[str, float]],
                        industries: dict[str, str] | None = None,
-                       materials: dict[str, dict[str, float]] | None = None) -> tuple[list[dict], list[dict]]:
+                       materials: dict[str, dict[str, float]] | None = None,
+                       names: dict[str, str] | None = None) -> tuple[list[dict], list[dict]]:
     """The group's intercompany sales and the partner purchases, one pair per line.
 
     `revenue` and `materials` are by member and month; `industries` maps a
@@ -101,13 +115,14 @@ def intercompany_pairs(group: dict, revenue: dict[str, dict[str, float]],
     members for intra-group goods.
     """
     sales, purchases = [], []
+    names = names or {}
     parent = group["parent"]
     for sub in group["members"]:
         if sub == parent:
             continue
         for month, amount in sorted(revenue.get(sub, {}).items()):
             fee = amount * ASSUMPTIONS["management_fee_share"]["value"] * (1 + OECD_LOW_VALUE_MARKUP)
-            _pair(sales, purchases, group, "management fee", parent, sub, month, fee)
+            _pair(sales, purchases, group, "fee", parent, sub, month, fee, names)
 
     industries = industries or {}
     makers = [m for m in group["members"] if industries.get(m) == "C"]
@@ -117,11 +132,11 @@ def intercompany_pairs(group: dict, revenue: dict[str, dict[str, float]],
         for trader in traders:
             for month, bought in sorted(materials.get(trader, {}).items()):
                 goods = bought * ASSUMPTIONS["goods_share_of_trader_materials"]["value"]
-                _pair(sales, purchases, group, "goods", maker, trader, month, goods)
+                _pair(sales, purchases, group, "goods", maker, trader, month, goods, names)
     return sales, purchases
 
 
-def _pair(sales, purchases, group, kind, seller, buyer, month, amount) -> None:
+def _pair(sales, purchases, group, kind, seller, buyer, month, amount, names) -> None:
     reference = f"{group['group_id']}-{kind[:1].upper()}-{seller}-{buyer}-{month}"
     rng = rng_for(reference)
     issued = date.fromisoformat(f"{month}-{rng.randint(1, 28):02d}")
@@ -130,7 +145,58 @@ def _pair(sales, purchases, group, kind, seller, buyer, month, amount) -> None:
     buyer_amount = amount
     if rng.random() < ASSUMPTIONS["amount_mismatch_share"]["value"]:
         buyer_amount = amount * rng.uniform(0.9, 0.98)
+    order = str(rng.randint(10000, 99999))
+    seller_text = (f"Konsernipalvelut {month[5:]}/{month[:4]}" if kind == "fee"
+                   else f"Tavaraerä, tilaus {order}")
+    unreferenced = rng.random() < ASSUMPTIONS["unreferenced_share"]["value"]
     sales.append({"ic_reference": reference, "kind": kind, "seller": seller, "buyer": buyer,
-                  "month": month, "amount": round(amount, 2), "booked": issued.isoformat()})
-    purchases.append({"ic_reference": reference, "kind": kind, "seller": seller, "buyer": buyer,
-                      "amount": round(buyer_amount, 2), "booked": booked.isoformat()})
+                  "month": month, "amount": round(amount, 2), "booked": issued.isoformat(),
+                  "description": seller_text})
+    purchases.append({"purchase_id": f"{reference}-B", "kind": kind, "seller": seller, "buyer": buyer,
+                      "amount": round(buyer_amount, 2), "booked": booked.isoformat(),
+                      # Without the seller's reference the buyer's line is only its own text,
+                      # amount and date; `true_reference` is kept for measuring, never matched on.
+                      "ic_reference": None if unreferenced else reference, "true_reference": reference,
+                      "description": _clerk_text(rng, kind, names.get(seller, seller), month, order)})
+
+
+def _clerk_text(rng, kind, seller_name, month, order) -> str:
+    """The seller's line as the buyer's clerk retypes it (ASSUMPTIONS["clerk_text"])."""
+    a = ASSUMPTIONS["clerk_text"]["value"]
+    mm, yy = int(month[5:]), month[2:4]
+    if kind == "fee":
+        body = rng.choice([f"KONS.PALV {mm}/{yy}", f"mgmt fee {MONTH_EN[mm - 1]}",
+                           f"konsernipalvelumaksu {MONTH_FI[mm - 1]}", f"konsernipalvelut {mm:02d}/{yy}"])
+    else:
+        r = rng.random()
+        ref = order if r < a["order_whole"] else (order[:3] if r < a["order_whole"] + a["order_truncated"] else "")
+        body = rng.choice([f"tavara til {ref}", f"goods order {ref}", f"TAVARAERÄ {ref}"]).strip()
+    words = seller_name.split()
+    ascii_name = "".join(c for c in unicodedata.normalize("NFKD", seller_name) if not unicodedata.combining(c))
+    variants = [seller_name.upper(), f"{words[0]} {words[1][:4]}" if len(words) > 1 else seller_name, ascii_name]
+    name = "" if rng.random() < a["name_left_out"] else rng.choice(variants)
+    text = f"{name} {body}".strip()
+    if len(text) >= 6 and rng.random() < a["typo"]:
+        i = rng.randrange(1, len(text) - 2)
+        text = text[:i] + text[i + 1:] if rng.random() < 0.5 else text[:i] + text[i + 1] + text[i] + text[i + 2:]
+    return text
+
+
+def ic_pairs_table(sales: list[dict], purchases: list[dict], names: dict[str, str] | None = None) -> list[dict]:
+    """The labelled training pairs for the matcher, from the reconciled (referenced) lines.
+
+    Each referenced purchase against every sale to the same buyer in the
+    window before it, labelled with whether it is the true one: the table
+    `_predict is_match` learns from (docs/notes/ic-matching-preregistration-2.md).
+    """
+    from src.ic_matching import WINDOW_DAYS, pair_features
+    names = names or {}
+    rows = []
+    for p in purchases:
+        if not p["ic_reference"]:
+            continue
+        booked = date.fromisoformat(p["booked"])
+        for s in sales:
+            if s["buyer"] == p["buyer"] and booked - timedelta(days=WINDOW_DAYS) <= date.fromisoformat(s["booked"]) <= booked:
+                rows.append({**pair_features(p, s, names), "is_match": s["ic_reference"] == p["ic_reference"]})
+    return rows

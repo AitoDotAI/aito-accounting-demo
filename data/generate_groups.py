@@ -18,7 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from data.books_model import CAPEX_ACCOUNT  # noqa: E402
-from data.groups_model import GROUP_TURNOVER_SHARE, form_groups, intercompany_pairs  # noqa: E402
+from data.groups_model import GROUP_TURNOVER_SHARE, form_groups, ic_pairs_table, intercompany_pairs  # noqa: E402
 from src.consolidation import consolidate  # noqa: E402
 
 DATA = Path(__file__).resolve().parent
@@ -39,14 +39,17 @@ def main() -> int:
         materials[r["customer_id"]][r["month"]] = r["materials_purchased"]
     industries = {p["customer_id"]: p["tol"] for p in json.load(open(BOOKS / "profiles.json"))}
 
+    names = {c["customer_id"]: c["name"] for c in customers}
     groups = form_groups(customers, spend)
     sales, purchases = [], []
     for g in groups:
-        s, p = intercompany_pairs(g, {m: dict(revenue[m]) for m in g["members"]}, industries, materials)
+        s, p = intercompany_pairs(g, {m: dict(revenue[m]) for m in g["members"]}, industries, materials, names)
         sales += s
         purchases += p
 
-    for name, rows in (("groups", groups), ("intercompany_sales", sales), ("intercompany_purchases", purchases)):
+    pairs = ic_pairs_table(sales, purchases, names)
+    for name, rows in (("groups", groups), ("intercompany_sales", sales), ("intercompany_purchases", purchases),
+                       ("ic_pairs", pairs)):
         with open(BOOKS / f"{name}.json", "w") as f:
             json.dump(rows, f, ensure_ascii=False)
         print(f"  {name}: {len(rows):,} rows")
@@ -75,7 +78,10 @@ def main() -> int:
             if abs(result["revenue"] - unmatched_sales - amount_gaps) > 0.05:
                 identity_failures += 1
             reasons.update(d["reason"] for d in result["differences"])
-    print(f"  elimination differences by reason: {dict(reasons)}")
+    print(f"  elimination differences by reason (before matching): {dict(reasons)}")
+    unreferenced = sum(1 for p in purchases if not p["ic_reference"])
+    print(f"  purchases without a shared reference: {unreferenced} of {len(purchases)}; "
+          f"training pairs for the matcher: {len(pairs)} ({sum(r['is_match'] for r in pairs)} matches)")
     ok = abs(share - GROUP_TURNOVER_SHARE) <= 0.02 and identity_failures == 0
     print(f"  identity failures: {identity_failures}")
     print("  acceptance:", "PASS" if ok else "FAIL")

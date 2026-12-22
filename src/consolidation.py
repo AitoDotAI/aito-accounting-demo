@@ -8,8 +8,27 @@ is the reconciliation a consolidation team actually does.
 """
 
 
-def consolidate(month: str, members: dict[str, dict], sales: list[dict], purchases: list[dict]) -> dict:
-    """`members` maps each member to its month's {revenue, costs}, intercompany lines included."""
+def consolidate(month: str, members: dict[str, dict], sales: list[dict], purchases: list[dict],
+                matches: list[dict] | None = None) -> dict:
+    """`members` maps each member to its month's {revenue, costs}, intercompany lines included.
+
+    A purchase without a shared reference is paired by `matches`
+    (src/ic_matching.py): matched automatically, it is eliminated like a
+    referenced one; for a person, it is listed with the reason and not
+    eliminated.
+    """
+    decided = {m["purchase_id"]: m for m in (matches or [])}
+    resolved, for_a_person = [], []
+    for p in purchases:
+        if p.get("ic_reference"):
+            resolved.append(p)
+            continue
+        match = decided.get(p.get("purchase_id"))
+        if match and match["decision"] == "auto":
+            resolved.append({**p, "ic_reference": match["proposed"]})
+        elif p["booked"][:7] == month:
+            for_a_person.append((p, match))
+    purchases = resolved
     sold = {s["ic_reference"]: s for s in sales if s["booked"][:7] == month}
     bought = {p["ic_reference"]: p for p in purchases if p["booked"][:7] == month}
     all_bought = {p["ic_reference"]: p for p in purchases}
@@ -34,6 +53,17 @@ def consolidate(month: str, members: dict[str, dict], sales: list[dict], purchas
             detail = (f"the seller booked it on {other['booked']}, in another month" if other
                       else "the seller has no matching sale")
             differences.append(_difference(buyer_side, None, buyer_side["amount"], "timing", detail))
+
+    for p, match in for_a_person:
+        if match and match.get("proposed"):
+            how = "matches" if match["reason"] == "clean" else f"differs by {match['reason']}"
+            detail = (f"no shared reference; the likeliest seller line {match['proposed']} {how} "
+                      f"(p {match['p']:.2f})")
+        else:
+            detail = "no shared reference; " + (match["reason"] if match else "not yet scored")
+        differences.append({"ic_reference": None, "purchase_id": p.get("purchase_id"), "seller": None,
+                            "buyer": p["buyer"], "seller_amount": None, "buyer_amount": p["amount"],
+                            "reason": "needs a person", "detail": detail})
 
     eliminated = round(eliminated, 2)
     return {
