@@ -37,6 +37,9 @@ const NAV_ITEMS: { section: string; developerOnly?: boolean; items: NavItem[] }[
   { section: "Accounting", items: [
     { href: "/anomalies", label: "Anomaly Detection", badgeKey: "anomalies", badgeRed: true },
   ]},
+  { section: "CFO office", items: [
+    { href: "/cfo", label: "Spend: why it moved" },
+  ]},
   { section: "Governance", items: [
     { href: "/rulemining", label: "1 · Discover patterns" },
     { href: "/quality/overrides", label: "2 · Review overrides" },

@@ -28,6 +28,8 @@ class AnomalyFlag:
     severity: str  # "high", "medium", "low"
     # The GL prediction's $why: the evidence for the account Aito expected.
     why: list = field(default_factory=list)
+    why_value: str | None = None  # the account the $why argues for
+    why_p: float | None = None    # and its probability
 
     def to_dict(self) -> dict:
         return {
@@ -41,6 +43,8 @@ class AnomalyFlag:
             "anomaly_score": round(self.anomaly_score, 2),
             "severity": self.severity,
             "why": self.why,
+            "why_value": self.why_value,
+            "why_p": self.why_p,
         }
 
 
@@ -192,6 +196,8 @@ def scan_invoice(client: AitoClient, invoice: dict) -> AnomalyFlag | None:
         anomaly_score=anomaly_score,
         severity=classify_severity(anomaly_score),
         why=_extract_why_factors(gl_top.get("$why")) if gl_top else [],
+        why_value=gl_predicted if gl_top else None,
+        why_p=round(gl_p, 4) if gl_top else None,
     )
 
 

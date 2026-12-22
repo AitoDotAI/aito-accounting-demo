@@ -113,3 +113,19 @@ def test_driver_lines_checks_and_prices_the_lines(monkeypatch):
     assert len(result["lines"]) == 8
     assert result["checked"] == 8
     assert result["at_stake"]["euros"] == 20000.0
+
+
+def test_spend_counts_booked_invoices_and_names_the_pending_ones():
+    # An invoice not yet coded is not booked to an account, so it is not in
+    # the month's spend; the page says how many are waiting instead.
+    rows = history()
+    for r in rows:
+        r["routed"] = True
+    rows.append({"invoice_id": "PENDING-1", "customer_id": TENANT, "vendor": "Kesko Oyj",
+                 "category": "supplies", "cost_centre": "CC-100", "gl_code": "4400",
+                 "amount": 99999.0, "invoice_date": "2026-04-20", "routed": False})
+
+    report = build_report(FakeClient(rows), TENANT, "2026-04")
+
+    assert report["spend"]["spend"] == 3000.0
+    assert report["pending"] == {"invoices": 1, "amount": 99999.0}

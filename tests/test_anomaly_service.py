@@ -348,5 +348,10 @@ class TestAFlagCarriesTheEvidenceBehindIt:
 
         assert any(f.get("type") == "pattern" and f.get("lift") == 3.0 for f in flag.why)
 
+    def test_the_why_comes_with_the_value_and_probability_it_explains(self, httpx_mock):
+        flag = self.scan(httpx_mock, "CUST-9107").to_dict()
+
+        assert (flag["why_value"], flag["why_p"]) == ("4400", 0.91)
+
     def test_the_why_is_in_the_flags_dict(self, httpx_mock):
         assert self.scan(httpx_mock, "CUST-9106").to_dict()["why"]

@@ -1,0 +1,310 @@
+"use client";
+
+import { useRef, useState } from "react";
+import Nav from "@/components/shell/Nav";
+import TopBar from "@/components/shell/TopBar";
+import AitoPanel from "@/components/shell/AitoPanel";
+import ErrorState from "@/components/shell/ErrorState";
+import WhyTooltip from "@/components/prediction/WhyTooltip";
+import { useCustomer } from "@/lib/customer-context";
+import { useCustomerEffect } from "@/lib/use-customer-effect";
+import { apiFetch, fmtAmount } from "@/lib/api";
+import { glLabel } from "@/lib/gl-labels";
+import type { AitoPanelConfig, WhyFactor } from "@/lib/types";
+
+// The CFO view (ADR 0033): the month's spend, where it is heading, why it
+// moved, the lines behind it, and what is at stake. Every card says what
+// kind of answer it shows: a sum, an arithmetic range, or Aito.
+
+const PANEL: AitoPanelConfig = {
+  source: [
+    { label: "Report", path: "src/cfo_report.py" },
+    { label: "Unusual this month", path: "src/unusual_this_month.py" },
+    { label: "This page", path: "frontend/app/cfo/page.tsx" },
+  ],
+  operation: "_relate",
+  stats: [
+    { value: "_relate", label: "Why it moved" },
+    { value: "_predict", label: "Lines" },
+    { value: "Sums", label: "The number" },
+    { value: "0", label: "Models / tenant" },
+  ],
+  description:
+    'The euros are plain sums. Aito adds what a sum cannot: <code style="font-size:11px;color:var(--aito-accent)">_relate</code> ' +
+    "says which vendors, accounts and cost centres are unusual in this month for this tenant, and " +
+    '<code style="font-size:11px;color:var(--aito-accent)">$why</code> explains each flagged line.',
+  query: JSON.stringify(
+    {
+      from: "invoices",
+      where: { $on: [{ invoice_date: { $gte: "2026-03-01", $lt: "2026-04-01" } }, { customer_id: "CUST-0000" }] },
+      relate: ["vendor"],
+      select: ["related", "lift", "fs"],
+    },
+    null, 2,
+  ),
+  links: [{ label: "API reference: _relate", url: "https://aito.ai/docs/api/#post-api-v1-relate" }],
+  flow_steps: [
+    { n: 1, produces: "The month's spend", call: "Sum of the tenant's invoices (no Aito query)" },
+    { n: 2, produces: "Where it is heading", call: "Seasonal-naive range from the tenant's history (no Aito query)" },
+    { n: 3, produces: "Unusual this month", call: "_relate WHERE $on [month, customer_id]" },
+    { n: 4, produces: "Flags and $why per line", call: "_predict gl_code / approver per line" },
+  ],
+};
+
+type DriverField = "gl_code" | "vendor" | "cost_centre";
+const FIELD_LABELS: Record<DriverField, string> = { gl_code: "Account", vendor: "Vendor", cost_centre: "Cost centre" };
+
+interface Unusual { lift: number; in_month: number; invoices_in_month: number }
+interface Driver { key: string; this_month: number; previous_month: number; change: number; unusual: Unusual | null }
+interface DriverSet { rows: Driver[]; too_few_invoices: boolean; min_invoices: number }
+interface Versus { month: string; spend: number; change: number }
+interface Report {
+  month: string | null;
+  months_available: string[];
+  spend: { spend: number; capex: number; invoices: number; previous_month: Versus; year_earlier: Versus };
+  history: { month: string; spend: number }[];
+  forecast: { method: string; months: { month: string; point: number; low: number; high: number }[]; reason?: string };
+  drivers: Record<DriverField, DriverSet>;
+  duplicates_at_stake: number;
+  error?: string;
+}
+interface Flag { title: string; description: string; why: WhyFactor[]; why_value: string | null; why_p: number | null }
+interface CheckedLine {
+  line: { invoice_id: string; invoice_date: string; amount: number; vendor: string; gl_code: string };
+  flag: Flag | null;
+  overridden: boolean;
+}
+interface Lines {
+  key: string; field: DriverField; lines: CheckedLine[]; checked: number; total_lines: number;
+  at_stake: { euros: number; invoice_ids: string[] }; error?: string;
+}
+
+const KIND_STYLE = { fontSize: 10.5, color: "var(--text3)", fontStyle: "italic" as const };
+
+function signed(n: number) {
+  return `${n >= 0 ? "+" : "−"}${fmtAmount(Math.abs(n))}`;
+}
+
+function driverLabel(field: DriverField, key: string) {
+  return field === "gl_code" ? `${key} ${glLabel(key)}` : key;
+}
+
+export default function CfoPage() {
+  const { customerId } = useCustomer();
+  // The month picked, and for which tenant: a month picked for one tenant
+  // is not meaningful for the next, so it lapses on a switch.
+  const [picked, setPicked] = useState<{ customer: string; month: string } | null>(null);
+  const month = picked?.customer === customerId ? picked.month : null;
+  const customerRef = useRef(customerId);
+  customerRef.current = customerId;
+  const [report, setReport] = useState<Report | null>(null);
+  const [error, setError] = useState<Error | null>(null);
+  const [field, setField] = useState<DriverField>("vendor");
+  const [lines, setLines] = useState<Lines | null>(null);
+  const [linesLoading, setLinesLoading] = useState(false);
+
+  useCustomerEffect(() => {
+    let current = true;
+    setReport(null); setError(null); setLines(null);
+    const query = month ? `&month=${month}` : "";
+    apiFetch<Report>(`/api/cfo/report?customer_id=${encodeURIComponent(customerId)}${query}`)
+      .then((d) => { if (current) setReport(d); })
+      .catch((e) => { if (current) setError(e); });
+    return () => { current = false; };
+  }, [customerId, month]);
+
+  const openDriver = (key: string) => {
+    if (!report?.month) return;
+    setLinesLoading(true); setLines(null);
+    const forCustomer = customerId;
+    apiFetch<Lines>(`/api/cfo/lines?customer_id=${encodeURIComponent(customerId)}&month=${report.month}` +
+      `&field=${field}&key=${encodeURIComponent(key)}`)
+      .then((d) => { if (customerRef.current === forCustomer) setLines(d); })
+      .finally(() => setLinesLoading(false));
+  };
+
+  const s = report?.spend;
+  const drivers = report?.drivers?.[field];
+
+  return (
+    <>
+      <Nav />
+      <div className="main">
+        <TopBar
+          breadcrumb="CFO office"
+          title="Spend: why it moved"
+          subtitle={report?.month ? `Operating spend · ${report.month} · ${s?.invoices ?? 0} invoices` : error ? "Backend not reachable" : "Loading…"}
+          live={!!report && !report.error}
+          actions={report && report.months_available.length > 0 ? (
+            <select className="btn btn-outline" value={report.month ?? ""} onChange={(e) => setPicked({ customer: customerId, month: e.target.value })}
+                    aria-label="Month">
+              {[...report.months_available].reverse().map((m) => <option key={m} value={m}>{m}</option>)}
+            </select>
+          ) : undefined}
+        />
+        <div className="content">
+          {error && <ErrorState error={error} />}
+          {report?.error && <div className="card" style={{ padding: 16, color: "var(--red)" }}>{report.error}</div>}
+
+          {/* 1. The number */}
+          <div className="metrics">
+            <div className="metric highlight">
+              <div className="metric-label">Operating spend</div>
+              <div className="metric-value">{s ? fmtAmount(s.spend) : "--"}</div>
+            </div>
+            <div className="metric">
+              <div className="metric-label">vs {s?.previous_month.month ?? "last month"}</div>
+              <div className="metric-value">{s ? signed(s.previous_month.change) : "--"}</div>
+            </div>
+            <div className="metric">
+              <div className="metric-label">vs {s?.year_earlier.month ?? "a year earlier"}</div>
+              <div className="metric-value">{s ? signed(s.year_earlier.change) : "--"}</div>
+            </div>
+            <div className="metric">
+              <div className="metric-label">Capex (account 1600, not spend)</div>
+              <div className="metric-value">{s ? fmtAmount(s.capex) : "--"}</div>
+            </div>
+          </div>
+          <div style={KIND_STYLE}>Sums of the tenant&apos;s invoices. Revenue, margin and cash are not in this data.</div>
+
+          {/* 2. Where it is heading */}
+          <div className="card">
+            <div className="card-header">
+              <span className="card-title">Where it is heading</span>
+              <span className="card-hint">Arithmetic from this tenant&apos;s own history (seasonal-naive), not an Aito prediction</span>
+            </div>
+            <div style={{ padding: "12px 16px", fontSize: 12.5 }}>
+              {report?.forecast?.months.length ? (
+                <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                  <thead><tr style={{ color: "var(--text3)", textAlign: "left" }}>
+                    <th>Month</th><th>Likely</th><th>Range (10th–90th percentile)</th>
+                  </tr></thead>
+                  <tbody>
+                    {report.forecast.months.map((f) => (
+                      <tr key={f.month}>
+                        <td>{f.month}</td>
+                        <td style={{ fontFamily: "'IBM Plex Mono', monospace" }}>{fmtAmount(f.point)}</td>
+                        <td style={{ fontFamily: "'IBM Plex Mono', monospace", color: "var(--text2)" }}>
+                          {fmtAmount(f.low)} – {fmtAmount(f.high)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <span style={{ color: "var(--text3)" }}>{report?.forecast?.reason ?? "…"}</span>
+              )}
+            </div>
+          </div>
+
+          {/* 3. Why it moved */}
+          <div className="card">
+            <div className="card-header">
+              <span className="card-title">Why it moved since {s?.previous_month.month ?? "last month"}</span>
+              <span style={{ display: "flex", gap: 6 }}>
+                {(Object.keys(FIELD_LABELS) as DriverField[]).map((f) => (
+                  <button key={f} className={`btn ${f === field ? "btn-primary" : "btn-outline"}`}
+                          onClick={() => { setField(f); setLines(null); }}>
+                    {FIELD_LABELS[f]}
+                  </button>
+                ))}
+              </span>
+            </div>
+            <div style={{ padding: "8px 16px", ...KIND_STYLE }}>
+              Ranked by the euro change (a sum; the rows add up to the total).
+              &ldquo;Unusual&rdquo; is Aito <code>_relate</code>: how much more often this appears in this month
+              than in the tenant&apos;s other months. It counts invoices, not euros.
+            </div>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
+              <thead><tr style={{ color: "var(--text3)", textAlign: "left", background: "var(--surface2)" }}>
+                <th style={{ padding: "6px 16px" }}>{FIELD_LABELS[field]}</th>
+                <th>Before</th><th>This month</th><th>Change</th><th>Unusual this month</th>
+              </tr></thead>
+              <tbody>
+                {drivers?.rows.map((d) => (
+                  <tr key={d.key} onClick={() => openDriver(d.key)} style={{ cursor: "pointer", borderTop: "1px solid var(--border2)" }}>
+                    <td style={{ padding: "6px 16px" }}>{driverLabel(field, d.key)}</td>
+                    <td style={{ fontFamily: "'IBM Plex Mono', monospace" }}>{fmtAmount(d.previous_month)}</td>
+                    <td style={{ fontFamily: "'IBM Plex Mono', monospace" }}>{fmtAmount(d.this_month)}</td>
+                    <td style={{ fontFamily: "'IBM Plex Mono', monospace", color: d.change >= 0 ? "var(--red)" : "var(--green)" }}>
+                      {signed(d.change)}
+                    </td>
+                    <td style={{ color: "var(--text2)" }}>
+                      {drivers.too_few_invoices
+                        ? <span style={{ color: "var(--text3)" }}>too few invoices to say</span>
+                        : d.unusual
+                          ? <span title={`${d.unusual.in_month} of ${d.unusual.invoices_in_month} invoices this month`}>
+                              ×{d.unusual.lift.toFixed(1)}
+                            </span>
+                          : <span style={{ color: "var(--text3)" }}>not unusual</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {drivers?.too_few_invoices && (
+              <div style={{ padding: "8px 16px", ...KIND_STYLE }}>
+                Fewer than {drivers.min_invoices} invoices this month: a lift from so few would be noise, so only the euros are shown.
+              </div>
+            )}
+          </div>
+
+          {/* 4-5. The lines behind it, and what is at stake */}
+          {(lines || linesLoading) && (
+            <div className="card">
+              <div className="card-header">
+                <span className="card-title">
+                  {lines ? `Lines behind ${driverLabel(lines.field, lines.key)}` : "Checking lines…"}
+                </span>
+                {lines && (
+                  <span className="card-hint">
+                    Checked the {lines.checked} largest of {lines.total_lines} with Aito <code>_predict</code>
+                  </span>
+                )}
+              </div>
+              {lines?.error && <div style={{ padding: 16, color: "var(--red)" }}>{lines.error}</div>}
+              {lines && !lines.error && (
+                <>
+                  <div style={{ padding: "10px 16px", fontSize: 13 }}>
+                    <strong>{fmtAmount(lines.at_stake.euros)}</strong> at stake if nobody looks
+                    <span style={KIND_STYLE}> — flagged lines and likely duplicates, each line once. Not a saving.</span>
+                  </div>
+                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
+                    <tbody>
+                      {lines.lines.map(({ line, flag, overridden }) => (
+                        <tr key={line.invoice_id} style={{ borderTop: "1px solid var(--border2)" }}>
+                          <td style={{ padding: "6px 16px", fontFamily: "'IBM Plex Mono', monospace" }}>{line.invoice_id}</td>
+                          <td>{line.invoice_date}</td>
+                          <td>{line.vendor}</td>
+                          <td style={{ fontFamily: "'IBM Plex Mono', monospace" }}>{fmtAmount(line.amount)}</td>
+                          <td>
+                            {flag ? (
+                              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                                <span className="badge badge-amber">{flag.title}</span>
+                                {overridden
+                                  ? <span style={KIND_STYLE}>corrected by a person; no explanation shown</span>
+                                  : flag.why_value && (
+                                    <WhyTooltip label={`GL ${flag.why_value}`} factors={flag.why} confidence={flag.why_p ?? 0} />
+                                  )}
+                              </span>
+                            ) : <span style={{ color: "var(--text3)" }}>fits the pattern</span>}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </>
+              )}
+            </div>
+          )}
+          {report && report.duplicates_at_stake > 0 && (
+            <div style={KIND_STYLE}>
+              Likely duplicates this month (same vendor and amount): {fmtAmount(report.duplicates_at_stake)} beyond the first copies.
+            </div>
+          )}
+        </div>
+      </div>
+      <AitoPanel config={PANEL} />
+    </>
+  );
+}

@@ -23,7 +23,7 @@ TOP_DRIVERS = 8
 # More than the largest tenant holds (16,000 in the fixture).
 MAX_TENANT_INVOICES = 50000
 INVOICE_FIELDS = ["invoice_id", "customer_id", "invoice_date", "amount", "gl_code",
-                  "vendor", "category", "cost_centre"]
+                  "vendor", "category", "cost_centre", "routed"]
 
 KINDS = {"spend": "sum", "forecast": "arithmetic", "drivers": "sum",
          "unusual": "aito_relate", "lines": "aito_predict"}
@@ -45,10 +45,17 @@ def tenant_invoices(client, customer_id: str) -> list[dict]:
     return hits
 
 
+def booked(invoices: list[dict]) -> list[dict]:
+    """Invoices coded to an account. One still waiting for coding is not yet
+    in the books, so it is not spend; the report counts it separately."""
+    return [inv for inv in invoices if inv.get("routed", True)]
+
+
 def build_report(client, customer_id: str, month: str | None = None,
                  invoices: list[dict] | None = None) -> dict:
     """Steps 1-3 for `month` (default: the tenant's latest month)."""
-    invoices = tenant_invoices(client, customer_id) if invoices is None else invoices
+    everything = tenant_invoices(client, customer_id) if invoices is None else invoices
+    invoices = booked(everything)
     months = monthly_spend(invoices)
     available = list(months)
     if not available:
@@ -69,6 +76,7 @@ def build_report(client, customer_id: str, month: str | None = None,
                           "min_invoices": unusual["min_invoices"]}
 
     month_lines = [inv for inv in invoices if month_of(inv) == month]
+    pending = [inv for inv in everything if not inv.get("routed", True) and month_of(inv) == month]
     duplicates = likely_duplicates(month_lines)
     return {
         "customer_id": customer_id,
@@ -81,6 +89,8 @@ def build_report(client, customer_id: str, month: str | None = None,
         "drivers": drivers,
         "duplicates": duplicates,
         "duplicates_at_stake": round(sum(d["extra"] for d in duplicates), 2),
+        "pending": {"invoices": len(pending),
+                    "amount": round(sum(float(inv["amount"]) for inv in pending), 2)},
     }
 
 
@@ -89,7 +99,7 @@ def driver_lines(client, customer_id: str, month: str, field: str, key: str,
     """Step 4-5 for one driver: its lines, each checked, and the euros at stake."""
     if field not in DRIVER_FIELDS:
         raise ValueError(f"not a driver field: {field!r}; expected one of {DRIVER_FIELDS}")
-    invoices = tenant_invoices(client, customer_id) if invoices is None else invoices
+    invoices = booked(tenant_invoices(client, customer_id) if invoices is None else invoices)
     lines = lines_behind(invoices, month, field, key)
     overridden = overridden_invoice_ids(client, customer_id)
 
