@@ -159,6 +159,12 @@ customers. About 15% of customers are lost and as many won each year.
   view should handle this (rolling three months, an inventory step in the
   P&L layer, or margin on larger tenants only) is a design decision for
   that view, not the generator.
+- **Decided (CPO, 2026-12-22):** the margin view shows a **rolling 3-month
+  margin**, labelled as such, with its range and the monthly figure on
+  hover. Small tenants still swing about 20 pp on that basis, so a point
+  alone would mislead. Margin is shown for every tenant, small ones
+  included: they are the companies an "AI CFO" serves. Expensing materials
+  on use (an inventory step) is the honest fix and gets its own ADR later.
 
 ### Reproducibility
 
