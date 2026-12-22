@@ -10,6 +10,9 @@ Before the CFO view builds on it, this checks on a throwaway local engine:
    with lift above 1, even when another tenant buys from it every month?
    The second tenant is there to show whether the lift is the tenant's own
    or polluted by every tenant's base rate.
+4. Can the scope be two conditions (this tenant AND booked, i.e. `routed`)?
+   Unbooked invoices are added to the tenant's target month; with the
+   two-condition scope the result must match a probe without them.
 
 Synthetic rows only. The engine must be on loopback: the script refuses any
 other URL, so it can never write to a shared instance.
@@ -68,7 +71,15 @@ def rows():
                     "invoice_date": f"{month}-{rng.randint(1, 28):02d}",
                     "period": month,
                     "amount": round(rng.uniform(50, 5000), 2),
+                    "routed": True,
                 })
+    # Not yet booked: 60 more rows of regular vendors in the tenant's target month.
+    for i in range(60):
+        out.append({
+            "invoice_id": f"{TENANT}-{TARGET_MONTH}-pending-{i:03d}", "customer_id": TENANT,
+            "vendor": rng.choice(REGULARS), "invoice_date": f"{TARGET_MONTH}-{rng.randint(1, 28):02d}",
+            "period": TARGET_MONTH, "amount": round(rng.uniform(50, 5000), 2), "routed": False,
+        })
     return out
 
 
@@ -96,6 +107,7 @@ def main():
         "invoice_id": {"type": "String"}, "customer_id": {"type": "String"},
         "vendor": {"type": "String"}, "invoice_date": {"type": "String"},
         "period": {"type": "String"}, "amount": {"type": "Decimal"},
+        "routed": {"type": "Boolean"},
     }
     print("create:", call("PUT", f"/schema/{TABLE}", {"type": "collection", "columns": columns}))
     data = rows()
@@ -105,17 +117,24 @@ def main():
             sys.exit(f"insert failed: HTTP {status}: {body}")
     print("optimize:", call("POST", f"/data/{TABLE}/optimize", {})[0])
 
-    expected = sum(1 for r in data if r["customer_id"] == TENANT and r["period"] == TARGET_MONTH)
+    expected = sum(1 for r in data if r["customer_id"] == TENANT and r["period"] == TARGET_MONTH
+                   and r["routed"])
     month_range = {"invoice_date": {"$gte": f"{TARGET_MONTH}-01", "$lt": "2026-04-01"}}
     results = {
         "expected_rows_in_tenant_month": expected,
-        "1_date_range_rows": count({"customer_id": TENANT, **month_range}),
-        "2_period_rows": count({"customer_id": TENANT, "period": TARGET_MONTH}),
+        "1_date_range_rows": count({"customer_id": TENANT, "routed": True, **month_range}),
+        "2_period_rows": count({"customer_id": TENANT, "routed": True, "period": TARGET_MONTH}),
         "3a_relate_range_on_tenant": relate({"$on": [month_range, {"customer_id": TENANT}]}),
         "3b_relate_period_on_tenant": relate({"$on": [{"period": TARGET_MONTH}, {"customer_id": TENANT}]}),
         # The unscoped form, for contrast: the month's condition with the
         # tenant as ordinary evidence, lifts against every tenant's base rate.
         "3c_relate_period_and_tenant_unscoped": relate({"customer_id": TENANT, "period": TARGET_MONTH}),
+        # 3a-3c now include the 60 unbooked rows; these leave them out, and
+        # should read as the first run did without them (lift 9.198, n=480).
+        "4a_relate_range_on_tenant_and_booked": relate(
+            {"$on": [month_range, {"$and": [{"customer_id": TENANT}, {"routed": True}]}]}),
+        "4b_relate_range_on_tenant_and_booked_flat": relate(
+            {"$on": [month_range, {"customer_id": TENANT, "routed": True}]}),
     }
     print(json.dumps(results, indent=2, ensure_ascii=False))
 
