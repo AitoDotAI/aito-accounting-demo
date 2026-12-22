@@ -1,8 +1,8 @@
 # 0036. Consolidation: groups of tenants, intercompany lines, and their elimination
 
 **Date:** 2026-12-22
-**Status:** proposed (design only; no code). Needs ADR 0034's books loaded,
-which is Antti's call.
+**Status:** accepted (design, 2026-12-22); generator built behind tests,
+loaded nowhere. Loading needs ADR 0034's books in Aito, which is Antti's call.
 
 ## Context
 
@@ -102,6 +102,18 @@ A group can be picked as well as a tenant. The page then shows the group's
 consolidated spend and margin. "Why it moved" is split by member entity
 (euros, the same exact-sum rule as ADR 0033) with eliminations as their
 own line, and the elimination differences are listed with their two sides.
+
+## As built (2026-12-22)
+
+`data/groups_model.py` (groups, intercompany pairs, `ASSUMPTIONS`),
+`src/consolidation.py` (elimination), `data/generate_groups.py` (the run).
+Over the real fixture: 16 groups hold 75.5% of spend (StatFin 13w9 75.5%),
+and 113 of 255 tenants (44%) belong to one. There are 2,376 intercompany
+pairs: 2,328 management fees, and 48 goods lines in the two groups that
+have both a manufacturing and a trading member (Ylä, Itä). Consolidating
+every group-month gives 503 timing differences and 44 amount differences
+(1.9% of lines, against the 2% assumption). Elimination removes exactly
+what both sides booked in every group-month.
 
 ## Aito usage
 
