@@ -165,9 +165,13 @@ def account_features(system: str, number: str, name: str) -> dict:
             "normal_balance": "credit" if _CREDIT[system](number) else "debit"}
 
 
-def entity_chart(system: str, entity_id: str, numbering: str = "drift") -> list[dict]:
-    """An entity's chart: most base accounts, plus its own customisations."""
-    rng = _rng(system, entity_id)
+def entity_chart(system: str, entity_id: str, numbering: str = "drift", seed: str = "") -> list[dict]:
+    """An entity's chart: most base accounts, plus its own customisations.
+
+    `seed` gives a fresh draw of every entity (for a new pre-registration);
+    the default "" reproduces every earlier run.
+    """
+    rng = _rng(system, entity_id) if not seed else _rng(seed, system, entity_id)
     base = base_chart(system)
     share = rng.uniform(*KEPT_SHARE)
     kept = [a for a in base if rng.random() < share]
@@ -208,12 +212,12 @@ def _sub_account_number(rng: random.Random, parent: str, used: set[str], numberi
 
 
 def mapping_history(per_system: int = 12, held_out: set[str] = frozenset(),
-                    numbering: str = "drift") -> list[dict]:
+                    numbering: str = "drift", seed: str = "") -> list[dict]:
     """The firm's already-mapped entities, without the held-out ones."""
     rows = []
     for system, (country, _) in SYSTEMS.items():
         for i in range(per_system):
             entity_id = f"{country}-ENT-{i:02d}"
             if entity_id not in held_out:
-                rows.extend(entity_chart(system, entity_id, numbering))
+                rows.extend(entity_chart(system, entity_id, numbering, seed))
     return rows

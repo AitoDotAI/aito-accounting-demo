@@ -123,3 +123,13 @@ def test_the_first_probe_keeps_its_sequential_numbering():
     for a in chart:
         if a["customised"]:
             assert 0 < int(a["account_number"]) - int(a["based_on"]) < 10
+
+
+def test_a_fresh_seed_gives_fresh_entities_and_the_default_is_unchanged():
+    # A new pre-registration must not be tuned on the data that showed the problem.
+    default = entity_chart("abacus_kmu", "CH-ENT-04")
+    fresh = entity_chart("abacus_kmu", "CH-ENT-04", seed="prereg3")
+
+    assert default == entity_chart("abacus_kmu", "CH-ENT-04", seed="")
+    assert fresh != default
+    assert mapping_history(per_system=4, seed="prereg3") != mapping_history(per_system=4)
