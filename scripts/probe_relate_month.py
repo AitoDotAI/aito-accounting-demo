@@ -10,6 +10,8 @@ Before the CFO view builds on it, this checks on a throwaway local engine:
    with lift above 1, even when another tenant buys from it every month?
    The second tenant is there to show whether the lift is the tenant's own
    or polluted by every tenant's base rate.
+5. The same on the v1 API (a legacy table): the demo runs v1 by default.
+   Also: how many hits does `_relate` return without a `limit`?
 4. Can the scope be two conditions (this tenant AND booked, i.e. `routed`)?
    Unbooked invoices are added to the tenant's target month; with the
    two-condition scope the result must match a probe without them.
@@ -38,9 +40,9 @@ NEW_VENDOR = "Uusi Toimittaja Oy"
 REGULARS = ["Kesko Oyj", "Telia Finland Oyj", "Fazer Oy", "Lassila & Tikanoja Oyj", "Elisa Oyj"]
 
 
-def call(method, path, body=None):
+def call(method, path, body=None, api="v2"):
     request = urllib.request.Request(
-        f"{BASE}/api/v2{path}", method=method,
+        f"{BASE}/api/{api}{path}", method=method,
         data=None if body is None else json.dumps(body).encode(),
         headers={"content-type": "application/json"},
     )
@@ -90,11 +92,12 @@ def count(where):
     return len(body.get("hits", []))
 
 
-def relate(where):
-    status, body = call("POST", "/_query", {
-        "from": TABLE, "where": where, "relate": ["vendor"],
-        "select": ["related", "lift", "fs"], "orderBy": "lift", "limit": 10,
-    })
+def relate(where, api="v2", table=TABLE, limit=10):
+    body = {"from": table, "where": where, "relate": ["vendor"],
+            "select": ["related", "lift", "fs"], "orderBy": "lift"}
+    if limit is not None:
+        body["limit"] = limit
+    status, body = call("POST", "/_query" if api == "v2" else "/_relate", body, api=api)
     if status != 200:
         return f"HTTP {status}: {body}"
     return [{"related": h.get("related"), "lift": round(h.get("lift", 0), 3), "fs": h.get("fs")}
@@ -136,6 +139,34 @@ def main():
         "4b_relate_range_on_tenant_and_booked_flat": relate(
             {"$on": [month_range, {"customer_id": TENANT, "routed": True}]}),
     }
+    # 5. The v1 API on a legacy table with the same rows.
+    v1_table = "probe_invoices_v1"
+    v1_columns = {name: dict(spec, nullable=False) for name, spec in columns.items()}
+    print("v1 create:", call("PUT", f"/schema/{v1_table}", {"type": "table", "columns": v1_columns}, api="v1"))
+    # 20 more vendors, once each, in an earlier month: enough distinct values
+    # to see whether `_relate` caps its hits when no limit is given. (So n
+    # is 500 here, not 480, and the lift differs a little from step 4.)
+    v1_data = data + [{
+        "invoice_id": f"{TENANT}-rare-{i:02d}", "customer_id": TENANT, "vendor": f"Harvinainen {i:02d} Oy",
+        "invoice_date": "2025-06-15", "period": "2025-06", "amount": 100.0, "routed": True,
+    } for i in range(20)]
+    for start in range(0, len(v1_data), 1000):
+        status, body = call("POST", f"/data/{v1_table}/batch", v1_data[start:start + 1000], api="v1")
+        if status >= 300:
+            sys.exit(f"v1 insert failed: HTTP {status}: {body}")
+    status, body = call("POST", "/_search", {"from": v1_table, "where": {
+        "customer_id": TENANT, "routed": True, **month_range}, "limit": 10000}, api="v1")
+    results["5a_v1_date_range_rows"] = len(body.get("hits", [])) if status == 200 else f"HTTP {status}: {body}"
+    results["5b_v1_relate_range_on_tenant_and_booked"] = relate(
+        {"$on": [month_range, {"customer_id": TENANT, "routed": True}]}, api="v1", table=v1_table)
+    # 5c: no limit at all. The fixture's months have up to ~50 vendors; if the
+    # default is smaller, a vendor past it would silently read "not unusual".
+    many = relate({"$on": [month_range, {"customer_id": TENANT, "routed": True}]},
+                  api="v1", table=v1_table, limit=None)
+    results["5c_v1_relate_hits_without_limit"] = len(many) if isinstance(many, list) else many
+    many2 = relate({"$on": [month_range, {"customer_id": TENANT, "routed": True}]}, limit=None)
+    results["5d_v2_relate_hits_without_limit"] = len(many2) if isinstance(many2, list) else many2
+
     print(json.dumps(results, indent=2, ensure_ascii=False))
 
 
