@@ -112,9 +112,10 @@ def mcnemar(b, c):
 
 
 def main():
-    history = mapping_history(30, HELD_OUT)
+    # Pinned to the numbering this run was registered and measured with.
+    history = mapping_history(30, HELD_OUT, numbering="sequential")
     test = [a for system, (country, _) in SYSTEMS.items() for i in range(15)
-            for a in entity_chart(system, f"{country}-ENT-{i:02d}")]
+            for a in entity_chart(system, f"{country}-ENT-{i:02d}", numbering="sequential")]
     seen = {(r["system"], r["name"]) for r in history}
 
     columns = {c: {"type": "Text" if c == "name" else "String"} for c in FEATURES}
