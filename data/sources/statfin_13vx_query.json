@@ -1,0 +1,67 @@
+{
+ "query": [
+  {
+   "code": "timeperiod_y",
+   "selection": {
+    "filter": "item",
+    "values": [
+     "2023",
+     "2024"
+    ]
+   }
+  },
+  {
+   "code": "toimiala_79_20180101",
+   "selection": {
+    "filter": "item",
+    "values": [
+     "BTSXK",
+     "C",
+     "D",
+     "F",
+     "G",
+     "G46",
+     "G47",
+     "H",
+     "I",
+     "I56",
+     "J",
+     "J62",
+     "M",
+     "M69",
+     "M70",
+     "M71",
+     "N"
+    ]
+   }
+  },
+  {
+   "code": "yrityskoko_3_20140101",
+   "selection": {
+    "filter": "item",
+    "values": [
+     "0-3",
+     "4"
+    ]
+   }
+  },
+  {
+   "code": "contentscode",
+   "selection": {
+    "filter": "item",
+    "values": [
+     "yri_Liikevaihto",
+     "yri_Aine_Tarvike_Kaytto",
+     "yri_Ku_Ulkop_Palv",
+     "yri_Ku_Henkilosto_Yht",
+     "yri_Liik_Toim_Muut_Kulut_Oik",
+     "yri_KayttokatePros",
+     "yri_Vas_Rahoit_Omais"
+    ]
+   }
+  }
+ ],
+ "response": {
+  "format": "json-stat2"
+ }
+}
