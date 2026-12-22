@@ -318,3 +318,35 @@ class TestTheCountIsCompleteOrItIsNotQuoted:
         result = scan_invoice(AitoClient(TEST_CONFIG), invoice)
         assert "no prior invoices" not in result.description
         assert "p=0.91" in result.description
+
+
+class TestAFlagCarriesTheEvidenceBehindIt:
+    """A flagged line shows why Aito expected something else (ADR 0033, step 4).
+
+    The GL prediction's $why is what made the stated account look wrong, so
+    it travels with the flag instead of being dropped after scoring.
+    """
+
+    WHY = {"type": "product", "factors": [
+        {"type": "baseP", "value": 0.3, "proposition": {"gl_code": {"$has": "4400"}}},
+        {"type": "relatedPropositionLift", "value": 3.0, "proposition": {"vendor": {"$has": "Kesko Oyj"}}},
+    ]}
+
+    def scan(self, httpx_mock, customer_id):
+        # A tenant id per test: the staff directory is cached per tenant.
+        httpx_mock.add_response(json={"offset": 0, "total": 1, "hits": [
+            {"$p": 0.91, "feature": "4400", "$why": self.WHY}]})
+        _mock_predict(httpx_mock, "Sanna L.", 0.88)
+        _mock_search(httpx_mock, [])  # the tenant's staff, to name the approver
+        _mock_search(httpx_mock, [])  # the vendor's GL history for the sentence
+        return scan_invoice(AitoClient(TEST_CONFIG), {
+            "invoice_id": "INV-003", "customer_id": customer_id, "vendor": "Kesko Oyj",
+            "amount": 4220.00, "gl_code": "5100"})
+
+    def test_the_flag_carries_the_gl_predictions_why(self, httpx_mock):
+        flag = self.scan(httpx_mock, "CUST-9105")
+
+        assert any(f.get("type") == "pattern" and f.get("lift") == 3.0 for f in flag.why)
+
+    def test_the_why_is_in_the_flags_dict(self, httpx_mock):
+        assert self.scan(httpx_mock, "CUST-9106").to_dict()["why"]
