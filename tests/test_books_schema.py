@@ -76,3 +76,47 @@ def test_links_point_only_at_tables_created_earlier():
 def test_the_books_tables_are_built_only_when_asked_for():
     assert not set(BOOKS_ORDER) & set(build_order(["customers", "invoices"], books=False))
     assert set(BOOKS_ORDER) <= set(build_order(["customers"], books=True))
+
+
+def test_building_with_books_creates_loads_and_optimizes_each_table_in_order(tmp_path, monkeypatch):
+    import json
+    import src.data_loader_v2 as loader
+    books = tmp_path / "books"
+    books.mkdir()
+    for table, rows in TABLES.items():
+        (books / f"{table}.json").write_text(json.dumps(rows, ensure_ascii=False))
+    monkeypatch.setattr(loader, "DATA_DIR", tmp_path)
+    monkeypatch.setattr("src.cache_versions.init", lambda client: None)
+    monkeypatch.setattr("src.cache_versions.bump", lambda keys: None)
+
+    class Recorder:
+        _env = "v2-demo"
+
+        def __init__(self):
+            self.calls = []
+
+        def create_collection(self, name, columns):
+            self.calls.append(("create", name))
+
+        def insert_batch(self, name, rows):
+            assert all("true_reference" not in r for r in rows)
+            self.calls.append(("insert", name, len(rows)))
+            return len(rows)
+
+        def optimize(self, name):
+            self.calls.append(("optimize", name))
+
+    client = Recorder()
+    loader.build(client, [], books=True)
+
+    created = [c[1] for c in client.calls if c[0] == "create"]
+    assert created == BOOKS_ORDER
+    assert {c[1]: c[2] for c in client.calls if c[0] == "insert"} == {t: len(TABLES[t]) for t in BOOKS_ORDER}
+
+
+def test_a_missing_books_file_says_how_to_make_it(tmp_path, monkeypatch):
+    import src.data_loader_v2 as loader
+    monkeypatch.setattr(loader, "DATA_DIR", tmp_path)
+
+    with pytest.raises(FileNotFoundError, match="generate_books.py"):
+        loader.load_books_rows("payroll")
