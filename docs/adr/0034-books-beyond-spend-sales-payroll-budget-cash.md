@@ -126,6 +126,40 @@ month to month through its own purchase and sales timing. The page labels
 margin as "from generated sales, calibrated to Statistics Finland's
 industry figures".
 
+### Revenue moves on its own (review note)
+
+Revenue is not purchases ÷ a fixed share month by month, which would hold
+margin flat and leave "why did margin move" only purchase-side answers.
+Each year's total is anchored to that year's purchases. Inside the year,
+revenue follows the industry's published turnover seasonality (StatFin
+turnover indices klv/plv/rlv/tlv, unadjusted series 2022-2025, in
+`data/sources/statfin_turnover_index.csv`) times the tenant's active
+customers. About 15% of customers are lost and as many won each year.
+
+### What the first run over the real fixture showed (2026-12-22)
+
+- Yearly EBITDA equals the published row for all 255 tenants. Payroll takes
+  the remainder (100 − purchases % − EBITDA %), because the published lines
+  do not sum to 100 (other operating income, stock changes). The ADR's
+  "personnel %" is therefore the residual, and the profile also records
+  the published value.
+- A year can be short. A tenant with no booked purchases in its last month
+  has an 11-month second year. Payroll is spread over the months the year
+  has. The first run missed by up to 3.37 pp until this was fixed (test
+  `test_a_short_last_year_still_lands_on_the_published_margin`).
+- Median days to collect is 27 across tenants (range 1-57).
+- **Monthly margin swings with tenant size.** Median standard deviation of
+  monthly EBITDA %: enterprise 7.8 pp, large 13.2, midmarket 20.4, small
+  39.4; on a rolling three months 5.1, 7.7, 12.2 and 20.4. The swing comes
+  from the existing purchase invoices: a small tenant books a few large
+  invoices a month. Real books smooth this, because materials go through
+  inventory and are expensed when used, not when bought. Tying revenue to
+  materials purchases was tried and made it worse (median 61 pp): the
+  fixture's purchase mix does not follow the industry rows. How the margin
+  view should handle this (rolling three months, an inventory step in the
+  P&L layer, or margin on larger tenants only) is a design decision for
+  that view, not the generator.
+
 ### Reproducibility
 
 The current generator seeds some streams with Python's `hash()`, which

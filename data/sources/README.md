@@ -24,3 +24,21 @@ https://pxdata.stat.fi/PxWeb/pxweb/fi/StatFin/StatFin__yrti/13vx.px
   in the published table.
 - License: StatFin open data, CC BY 4.0. Attribution: Tilastokeskus,
   yritysten rakenne- ja tilinpäätöstilasto.
+
+## `statfin_turnover_index.csv`
+
+Statistics Finland monthly turnover indices (2021=100), original
+(unadjusted) series, 2022M01-2025M12, used for each industry's monthly
+seasonality (ADR 0034):
+
+- Trade, *Kaupan liikevaihtokuvaaja*, StatFin klv/14kr: G, G47
+- Services, *Palvelualojen liikevaihtokuvaaja*, StatFin plv/14k7: H, I56,
+  J62, M702, M71, and H_I_J_L_M_N_R_S (services total)
+- Construction, *Rakentamisen liikevaihtokuvaaja*, StatFin rlv/14lz: F
+- Manufacturing, *Teollisuuden liikevaihtokuvaaja*, StatFin tlv/14ms: C, D
+
+Retrieved 2026-12-22 with the queries in
+`statfin_turnover_index_queries.json` (one per table, POSTed to
+`https://pxdata.stat.fi/PxWeb/api/v1/fi/StatFin/<table>.px`). The tables
+were last updated 2026-11-30 (klv, plv) and 2026-12-10 (rlv, tlv). Same
+license and attribution as above.
