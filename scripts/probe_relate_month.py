@@ -165,6 +165,14 @@ def main():
                   api="v1", table=v1_table, limit=None)
     results["5c_v1_relate_hits_without_limit"] = len(many) if isinstance(many, list) else many
     many2 = relate({"$on": [month_range, {"customer_id": TENANT, "routed": True}]}, limit=None)
+    # 5e: one _search for every row of the table (1,060 here). The CFO view
+    # reads a tenant's whole history this way (16,000 rows for the largest).
+    for api, table in (("v1", v1_table), ("v2", TABLE)):
+        path = "/_search" if api == "v1" else "/_query"
+        status, body = call("POST", path, {"from": table, "where": {}, "limit": 50000}, api=api)
+        results[f"5e_{api}_search_all_rows"] = (
+            {"hits": len(body.get("hits", [])), "total": body.get("total")} if status == 200
+            else f"HTTP {status}: {body}")
     results["5d_v2_relate_hits_without_limit"] = len(many2) if isinstance(many2, list) else many2
 
     print(json.dumps(results, indent=2, ensure_ascii=False))
