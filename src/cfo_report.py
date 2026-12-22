@@ -7,6 +7,8 @@ never dressed as a prediction.
 """
 
 from src.anomaly_service import scan_invoice
+from src.assistant_modes import GL_AUTOFILL, assistant_mode, assistant_summary
+from src.invoice_service import REVIEW_THRESHOLD
 from src.cfo_lines import (
     apply_overrides,
     at_stake,
@@ -161,6 +163,14 @@ def scan_driver_lines(client, customer_id: str, month: str, field: str, key: str
 
 
 def with_overrides(scanned: dict, overridden: set[str]) -> dict:
-    """The scanned lines with today's corrections applied, and what is at stake."""
+    """The scanned lines with today's corrections applied, what is at stake, and
+    what an assistant would do with each by the demo's existing thresholds."""
     checked = apply_overrides(scanned["lines"], overridden)
-    return {**scanned, "lines": checked, "at_stake": at_stake(checked, scanned["duplicates"])}
+    # The copies after the first are the possible double payments.
+    copies = {i for d in scanned["duplicates"] for i in d["invoice_ids"][1:]}
+    for item in checked:
+        item["assistant"] = assistant_mode(item, item["line"]["invoice_id"] in copies)
+    return {**scanned, "lines": checked, "at_stake": at_stake(checked, scanned["duplicates"]),
+            "assistant_summary": assistant_summary(checked, copies),
+            # The existing bars the modes rest on, so the page states them, not a copy.
+            "assistant_bars": {"gl_autofill": GL_AUTOFILL, "review": REVIEW_THRESHOLD}}

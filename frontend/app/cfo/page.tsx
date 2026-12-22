@@ -75,15 +75,32 @@ interface Report {
   error?: string;
 }
 interface Flag { title: string; description: string; why: WhyFactor[]; why_value: string | null; why_p: number | null }
+type Mode = "act" | "propose" | "person" | "quiet";
+/** What an assistant would do with the line, by the demo's existing thresholds (src/assistant_modes.py). */
+interface AssistantMode { mode: Mode; because: string }
 interface CheckedLine {
   line: { invoice_id: string; invoice_date: string; amount: number; vendor: string; gl_code: string };
   flag: Flag | null;
   overridden: boolean;
+  assistant: AssistantMode | null;
 }
 interface Lines {
   key: string; field: DriverField; lines: CheckedLine[]; checked: number; total_lines: number;
-  at_stake: { euros: number; invoice_ids: string[] }; error?: string;
+  at_stake: { euros: number; invoice_ids: string[] };
+  assistant_summary: Record<Mode, { lines: number; euros: number }>;
+  assistant_bars: { gl_autofill: number; review: number };
+  error?: string;
 }
+
+const MODE_LABELS: Record<Mode, string> = {
+  act: "Would fix on its own",
+  propose: "Would propose",
+  person: "Always a person",
+  quiet: "Stays quiet",
+};
+const MODE_BADGE: Record<Mode, string> = {
+  act: "badge badge-green", propose: "badge badge-gold", person: "badge badge-red", quiet: "badge",
+};
 
 const KIND_STYLE = { fontSize: 10.5, color: "var(--text3)", fontStyle: "italic" as const };
 
@@ -300,9 +317,27 @@ export default function CfoPage() {
                     <strong>{fmtAmount(lines.at_stake.euros)}</strong> at stake if nobody looks
                     <span style={KIND_STYLE}> — flagged lines and likely duplicates, each line once. Not a saving.</span>
                   </div>
+                  <div style={{ padding: "0 16px 10px" }}>
+                    <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text3)", textTransform: "uppercase", letterSpacing: ".5px", marginBottom: 6 }}>
+                      What an assistant would do
+                    </div>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      {(Object.keys(MODE_LABELS) as Mode[]).map((m) => (
+                        <span key={m} className={MODE_BADGE[m]} style={{ fontSize: 11.5 }}>
+                          {MODE_LABELS[m]}: {lines.assistant_summary[m].lines} ({fmtAmount(lines.assistant_summary[m].euros)})
+                        </span>
+                      ))}
+                    </div>
+                    <div style={{ ...KIND_STYLE, marginTop: 6 }}>
+                      By the bars the demo already uses: Form Fill fills an account on its own at{" "}
+                      {Math.round(lines.assistant_bars.gl_autofill * 100)}%, Invoice Processing sends predictions under{" "}
+                      {Math.round(lines.assistant_bars.review * 100)}% to review. Duplicates and flags that are not
+                      about the account always go to a person. Hover a line for its reason.
+                    </div>
+                  </div>
                   <div style={{ overflowX: "auto" }}><table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
                     <tbody>
-                      {lines.lines.map(({ line, flag, overridden }) => (
+                      {lines.lines.map(({ line, flag, overridden, assistant }) => (
                         <tr key={line.invoice_id} style={{ borderTop: "1px solid var(--border2)" }}>
                           <td style={{ padding: "6px 16px", fontFamily: "'IBM Plex Mono', monospace" }}>{line.invoice_id}</td>
                           <td>{line.invoice_date}</td>
@@ -319,6 +354,13 @@ export default function CfoPage() {
                                   )}
                               </span>
                             ) : <span style={{ color: "var(--text3)" }}>fits the pattern</span>}
+                          </td>
+                          <td>
+                            {assistant && (
+                              <span className={MODE_BADGE[assistant.mode]} title={assistant.because} style={{ whiteSpace: "nowrap" }}>
+                                {MODE_LABELS[assistant.mode]}
+                              </span>
+                            )}
                           </td>
                         </tr>
                       ))}

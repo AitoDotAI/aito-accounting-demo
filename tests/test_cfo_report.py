@@ -178,3 +178,17 @@ def test_an_invoice_search_without_a_total_is_not_trusted():
 
     with pytest.raises(RuntimeError):
         tenant_invoices(NoTotal(history()), TENANT)
+
+
+def test_each_line_says_what_an_assistant_would_do_and_the_month_sums_it(monkeypatch):
+    flag = {"category": "gl_mismatch", "why_p": 0.9, "why_value": "5400", "why": []}
+    monkeypatch.setattr("src.cfo_report.scan_invoice",
+                        lambda client, inv: type("Flag", (), {"to_dict": lambda self, with_why=False: dict(flag)})())
+
+    result = driver_lines(FakeClient(history()), TENANT, "2026-03", "vendor", "Uusi Toimittaja Oy")
+
+    assert all(x["assistant"]["mode"] in ("act", "person") for x in result["lines"])
+    # The 8 planted invoices are the same amount: one is real, 7 are likely duplicates.
+    assert result["assistant_summary"]["person"]["lines"] == 7
+    assert result["assistant_summary"]["act"]["lines"] == 1
+    assert result["assistant_bars"] == {"gl_autofill": 0.85, "review": 0.50}

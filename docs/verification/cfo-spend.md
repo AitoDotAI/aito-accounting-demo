@@ -86,3 +86,22 @@ yes is pending).
 
 `screenshots/cfo-spend/`: 01 the demo month, 02 lines, 03 why popup,
 04 small tenant, 05 first month, 06 error (before fix), 08 phone viewport.
+
+## Addendum 2026-12-22: the assistant panel
+
+Same harness. The stubbed lines now go through the real `with_overrides`,
+so the modes come from `src/assistant_modes.py`. The stub has one line in
+each mode, and one corrected line.
+
+| # | Scenario | Result |
+|---|---|---|
+| 21 | Panel lists "Would fix on its own: 1", "Would propose: 1", "Always a person: 1", "Stays quiet: 1" | pass |
+| 22 | Panel states the bars (85%, 50%) from the payload, not hardcoded | pass |
+| 23 | The corrected line's mode is "Stays quiet" | pass |
+| 24 | A mode's reason is on hover: "Aito expects 5400 at 91%: at or above the 85% at which Form Fill fills the account without asking" | pass |
+| 25 | All 22 earlier checks rerun against the new stub | pass (one check now expects two `?`: the stub has two flagged, uncorrected account lines) |
+
+Not a page bug: the popup in `09-assistant-panel.png` reads
+"20% × 4.1 = 91%". The stub's p was raised to 0.91 without changing its
+factors. Real `$why` chains carry the normalising terms that make the chain
+equal the probability.
