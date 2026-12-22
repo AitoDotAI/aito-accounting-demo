@@ -75,3 +75,18 @@ def test_the_history_never_contains_the_held_out_entity():
 
     assert {r["entity_id"] for r in history} & {"SE-ENT-00", "CH-ENT-00"} == set()
     assert {r["system"] for r in history} == {"fortnox_bas", "abacus_kmu"}
+
+
+def test_customised_names_vary_as_a_bookkeepers_do():
+    # Qualified ("Molntjänster AWS") and abbreviated names, so a new entity's
+    # accounts are often named in a way the firm has not seen before.
+    names = {a["name"] for a in mapping_history(per_system=30) if a["customised"]}
+
+    assert len(names) >= 120
+    assert any(n.split()[-1] in ("AWS", "Azure", "Malmö", "Basel", "extern") for n in names)
+    # A qualifier fits its account: no rent account named after a cloud vendor.
+    rents = [a["name"] for a in mapping_history(per_system=30) if a["customised"] and a.get("based_on") in ("5010", "6000")]
+    assert not any(n.split()[-1] in ("AWS", "Azure", "Google", "Microsoft") for n in rents)
+    phones = [a["name"] for a in mapping_history(per_system=30) if a["customised"] and a.get("based_on") == "6212"]
+    assert not any(n.split()[-1] in ("AWS", "Azure", "Google", "Microsoft", "Atlassian") for n in phones)
+    assert any("." in n.split()[0] for n in names)
