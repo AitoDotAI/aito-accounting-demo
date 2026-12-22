@@ -47,6 +47,13 @@ Each step labels what kind of answer it is.
      regular vendor billing more), or unusual in lift and small in euros
      (a new vendor's first invoice). Both are worth seeing, and the page
      says which column ranks.
+   - A lift from a handful of rows is noise: one new invoice in a month of
+     five would read as a dramatic driver. The lift is shown only when the
+     tenant has **at least 20 invoices in that month**, so a single
+     invoice is at most 5% of it. Otherwise the column reads "too few
+     invoices to say". In the fixture the median tenant has 6 invoices a
+     month and 20% of tenant-months reach 20. So small tenants mostly get
+     the euro column alone, which is the honest answer for them.
 4. **The lines behind it.** Clicking a driver lists its invoices for the
    month. The anomaly view is reused, so each flagged line carries its
    `$why`. A line a person has corrected shows the correction and no
@@ -91,6 +98,8 @@ needs no per-tenant setup.
 - The forecast shows a range and says it is arithmetic.
 - "Why it moved" lists drivers whose euro changes add up to the total
   change. Next to each is its `_relate` lift, or "not unusual".
+- For a tenant-month with fewer than 20 invoices, the lift column reads
+  "too few invoices to say" rather than a number.
 - Clicking a driver shows its invoices. Flagged lines carry `$why`, and
   overridden lines do not.
 - "At stake" shows a euro amount and the lines it comes from.
