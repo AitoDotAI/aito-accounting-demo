@@ -42,14 +42,13 @@ realistic structure possible:
   including the enterprise CUST-0000, with parent CUST-0004 *Tornio
   Insurance Group Oy*.
 
-**Open choice (for the CPO):** matching the turnover share puts 44% of
-tenants in groups, against 3.7% of Finnish companies. A client portfolio is
-not a random sample of companies, and same-name families pull small firms
-in. The alternative matches the count share: only the largest member or
-two of each family join, giving fewer, top-heavy groups, and the turnover
-share then falls well below 75%. Matching turnover is proposed, because
-turnover is what a consolidated report is about. The page and this ADR
-state the resulting count share rather than imply it matches.
+**Decided (CPO, 2026-12-22): match the turnover share,** because turnover
+is what a CFO feels in a consolidated report. The count is stated plainly
+wherever groups appear: "44% of demo tenants belong to a group, because
+the demo over-represents larger companies; by turnover the share matches
+StatFin 13w9." (Matching the count share instead would take only the
+largest member or two of each family, giving fewer, top-heavy groups and a
+turnover share well below 75%.)
 
 ### 2. Intercompany transactions, generated in pairs
 
@@ -91,10 +90,11 @@ single known mismatch to verify that the view finds it.
   end; amount: the two sides differ). That list is the consolidation
   team's real work. In the CFO view it belongs under "at stake".
 - **Matching without a shared reference** (what real intercompany data
-  often lacks) is where Aito could help, as in payment matching: `_predict`
-  the partner line from vendor, amount and date. That query shape is
-  probed before anything is built on it (prime directive 3). It is a
-  follow-up, not part of this design.
+  often lacks) is where Aito helps, as in payment matching: `_predict` the
+  partner line from counterparty, amount and date. **Next after the
+  generator (CPO, 2026-12-22):** a probe on synthetic pairs reporting the
+  match rate and a mismatch reason per pair, before anything is built on
+  it (prime directive 3).
 
 ### 4. The CFO view
 
