@@ -76,6 +76,12 @@ interface Report {
   pending: { invoices: number; amount: number };
   error?: string;
 }
+/** The margin card (src/margin_report.py): a number only when the step-2 books are loaded. */
+interface Margin {
+  available: boolean; reason?: string; month?: string;
+  rolling_3m_pct?: number; range_low_pct?: number; range_high_pct?: number; basis?: string;
+  months?: { month: string; revenue: number; costs: number; margin_pct: number | null }[];
+}
 interface Flag { title: string; description: string; why: WhyFactor[]; why_value: string | null; why_p: number | null }
 type Mode = "act" | "propose" | "person" | "quiet";
 /** What an assistant would do with the line, by the demo's existing thresholds (src/assistant_modes.py). */
@@ -132,6 +138,18 @@ export default function CfoPage() {
   const [field, setField] = useState<DriverField>("vendor");
   const [lines, setLines] = useState<Lines | null>(null);
   const [linesLoading, setLinesLoading] = useState(false);
+  const [margin, setMargin] = useState<Margin | null>(null);
+
+  // The margin card follows the report's month; it needs the step-2 books.
+  useCustomerEffect(() => {
+    let current = true;
+    setMargin(null);
+    if (!report?.month) return;
+    apiFetch<Margin>(`/api/cfo/margin?customer_id=${encodeURIComponent(customerId)}&month=${report.month}`)
+      .then((d) => { if (current) setMargin(d); })
+      .catch(() => { if (current) setMargin({ available: false, reason: "the margin could not be loaded" }); });
+    return () => { current = false; };
+  }, [customerId, report?.month]);
 
   useCustomerEffect(() => {
     let current = true;
@@ -206,6 +224,29 @@ export default function CfoPage() {
               <> {report.pending.invoices} invoices ({fmtAmount(report.pending.amount)}) are waiting for coding and are not in spend yet.</>
             )}
           </div>
+
+          {/* Margin: a number only once the step-2 books are loaded */}
+          {margin && (
+            <div className="card" style={{ padding: "12px 16px" }}>
+              <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text3)", textTransform: "uppercase", letterSpacing: ".5px" }}>
+                Margin, rolling 3 months
+              </div>
+              {margin.available ? (
+                <>
+                  <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginTop: 4, flexWrap: "wrap" }}>
+                    <span style={{ fontSize: 22, fontWeight: 600, fontFamily: "'IBM Plex Mono', monospace" }}>{margin.rolling_3m_pct}%</span>
+                    <span style={{ fontSize: 12, color: "var(--text2)" }}>
+                      months range {margin.range_low_pct}% – {margin.range_high_pct}%:{" "}
+                      {(margin.months ?? []).map((m) => `${m.month} ${m.margin_pct === null ? "no sales" : `${m.margin_pct}%`}`).join(" · ")}
+                    </span>
+                  </div>
+                  <div style={KIND_STYLE}>{margin.basis}.</div>
+                </>
+              ) : (
+                <div style={{ ...KIND_STYLE, marginTop: 4 }}>Not shown: {margin.reason}.</div>
+              )}
+            </div>
+          )}
 
           {/* 2. Where it is heading */}
           <div className="card">
