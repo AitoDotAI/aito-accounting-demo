@@ -216,6 +216,20 @@ def test_the_lines_behind_an_account_group_can_be_opened(monkeypatch):
     assert result["lines"] and all(x["line"]["gl_code"] in ("4600", "5400") for x in result["lines"])
 
 
+def test_an_account_group_opens_when_the_month_has_capex(monkeypatch):
+    # A capex line has no account group, so the group filter must skip it,
+    # not fail on it: the tenant in the demo books capex most months.
+    monkeypatch.setattr("src.cfo_report.scan_invoice", lambda client, inv: None)
+    rows = history() + [{"invoice_id": "INV-CAPEX", "customer_id": TENANT, "vendor": "Konepaja Oy",
+                         "category": "equipment", "cost_centre": "CC-100", "gl_code": "1600",
+                         "amount": 40000.0, "invoice_date": "2026-03-20"}]
+
+    result = driver_lines(FakeClient(rows), TENANT, "2026-03", "account_group", "External services")
+
+    assert result["total_lines"] == 8
+    assert "INV-CAPEX" not in {x["line"]["invoice_id"] for x in result["lines"]}
+
+
 def test_capex_stays_out_of_the_account_groups_and_the_groups_still_sum_to_the_change():
     rows = history() + [{"invoice_id": "INV-CAPEX", "customer_id": TENANT, "vendor": "Konepaja Oy",
                          "category": "equipment", "cost_centre": "CC-100", "gl_code": "1600",

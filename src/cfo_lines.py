@@ -18,9 +18,13 @@ LINES_CHECKED = 25
 
 
 def lines_behind(invoices: list[dict], month: str, field: str, key: str) -> list[dict]:
-    """The driver's operating-spend invoices in `month`, largest first."""
+    """The driver's operating-spend invoices in `month`, largest first.
+
+    Capex is skipped before the field is read: a capex line has no account
+    group (src/cfo_report.booked), and it is not spend under any driver.
+    """
     lines = [inv for inv in invoices
-             if month_of(inv) == month and inv[field] == key and inv["gl_code"] != CAPEX_ACCOUNT]
+             if inv["gl_code"] != CAPEX_ACCOUNT and month_of(inv) == month and inv[field] == key]
     return sorted(lines, key=lambda inv: -float(inv["amount"]))
 
 
