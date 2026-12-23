@@ -34,10 +34,10 @@ def consolidate(month: str, members: dict[str, dict], sales: list[dict], purchas
     # is with a person, so it is pending, not missing.
     pending = {m["proposed"]: unreferenced.get(m["purchase_id"]) for m in decided.values()
                if m["decision"] == "person" and m.get("proposed") and m["reason"] != "sale already matched"}
-    sold = {s["ic_reference"]: s for s in sales if s["booked"][:7] == month}
-    bought = {p["ic_reference"]: p for p in purchases if p["booked"][:7] == month}
-    all_bought = {p["ic_reference"]: p for p in purchases}
-    all_sold = {s["ic_reference"]: s for s in sales}
+    sold = _by_reference(s for s in sales if s["booked"][:7] == month)
+    bought = _by_reference(p for p in purchases if p["booked"][:7] == month)
+    all_bought = _by_reference(purchases)
+    all_sold = _by_reference(sales)
 
     eliminated, differences = 0.0, []
     for reference in sorted(set(sold) | set(bought)):
@@ -45,7 +45,14 @@ def consolidate(month: str, members: dict[str, dict], sales: list[dict], purchas
         if seller_side and buyer_side:
             agreed = min(seller_side["amount"], buyer_side["amount"])
             eliminated += agreed
-            if seller_side["amount"] != buyer_side["amount"]:
+            later = [p for p in all_bought[reference]["parts"] if p["booked"][:7] > month]
+            if seller_side["amount"] != buyer_side["amount"] and later:
+                rest = sum(p["amount"] for p in later)
+                on = ", ".join(p["booked"] for p in later)
+                differences.append(_difference(seller_side, seller_side["amount"], buyer_side["amount"],
+                                               "timing", f"the buyer booked the rest, {rest:.2f}, on {on}, "
+                                                         f"after the month end"))
+            elif seller_side["amount"] != buyer_side["amount"]:
                 differences.append(_difference(seller_side, seller_side["amount"], buyer_side["amount"],
                                                "amount", "the two sides booked different amounts"))
         elif seller_side and reference not in all_bought and pending.get(reference):
@@ -84,6 +91,20 @@ def consolidate(month: str, members: dict[str, dict], sales: list[dict], purchas
         "eliminated": eliminated,
         "differences": differences,
     }
+
+
+def _by_reference(lines) -> dict[str, dict]:
+    """One line per reference, its amount the sum of the lines booked on it.
+
+    Several lines on one reference are parts of one invoice, such as a lot
+    the buyer books per delivery, so together they are what is eliminated.
+    The first line, by booking date, stands for the rest; `parts` keeps them all.
+    """
+    parts: dict[str, list[dict]] = {}
+    for line in sorted(lines, key=lambda line: line["booked"]):
+        parts.setdefault(line["ic_reference"], []).append(line)
+    return {reference: {**group[0], "amount": round(sum(line["amount"] for line in group), 2), "parts": group}
+            for reference, group in parts.items()}
 
 
 def _difference(line: dict, seller_amount, buyer_amount, reason: str, detail: str) -> dict:
