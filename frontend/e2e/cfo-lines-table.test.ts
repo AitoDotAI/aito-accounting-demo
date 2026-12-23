@@ -109,3 +109,15 @@ test("at 390 px the lines stack, with no sideways scroll and the badge inside th
     await linesCard(page).locator("tbody").getByText("Check", { exact: true }).first().waitFor({ timeout: 2000 });
   });
 });
+
+test("above 640 px the per-value labels are not rendered, so a screen reader reads each row once", async () => {
+  // display:none also leaves them out of the accessibility tree; on a phone
+  // they are shown, and are then the only labels, the header row being hidden.
+  await withLines(1440, async (page) => {
+    const labels = linesCard(page).locator("tbody .stack-label");
+    assert.ok(await labels.count() > 0, "no labels rendered at all");
+    for (const label of await labels.all()) assert.equal(await label.isVisible(), false);
+    const tree = await linesCard(page).locator("tbody").ariaSnapshot();
+    assert.ok(!/\bInvoice\b/.test(tree), `labels in the accessibility tree: ${tree}`);
+  });
+});
