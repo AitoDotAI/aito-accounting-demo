@@ -232,10 +232,12 @@ Click **Governance → 2 · Review overrides**.
 Click **Spend: why it moved** under *CFO office* (ADR 0033).
 
 > **Status of the numbers.** The euro figures below are sums computed from
-> the fixture. Every Aito figure (the lift, the flags, the `$why`) is
-> **verified on probe rows only**: synthetic data in
-> `probe-relate-month.yml`, not this tenant's invoices. It needs the v2 API.
-> Re-check before rehearsing.
+> the fixture. The Aito figures (the lifts, the flags, the `$why`) were
+> checked on 23.12.2026 against a **local** v2.14.0 engine holding only
+> CUST-0001 and CUST-0063. Shared Aito holds all 255 tenants, and a
+> `customer_id` condition is evidence, not a boundary (ADR 0012), so the
+> flags and `$p` on shared can differ. Re-check against shared before
+> rehearsing. These figures are internal; none is quoted outside the demo.
 
 - Pick **CUST-0001** (Ilmarinen Financial Oy Ab) and the month
   **2025-12**. Spend is up about 21% (+€360k) on 271 booked invoices.
@@ -254,19 +256,24 @@ Click **Spend: why it moved** under *CFO office* (ADR 0033).
   carries no lift and points to the Account tab.
 - **Why it moved:** the euro column ranks the drivers. The *Unusual
   this month* column is Aito `_relate`, scoped to this tenant's booked
-  invoices: how much more often a vendor appears this month than in the
-  tenant's other months. Point out a large euro change that is "not
-  unusual" (a regular vendor billing more) next to a smaller one with a
-  high lift (something new). *Which rows those are is not yet known:
-  the lift is verified on probe rows only.*
-- Click a vendor (*verified on probe rows only*). Its largest lines are checked with `_predict`, a
-  flagged line has a `?` with its `$why`, and **at stake** is the euros
-  in flagged lines and likely duplicates. It is labelled "if nobody
-  looks", not a saving. A line a person corrected shows no `$why`.
-- Switch to **CUST-0063** (Tornio Solutions Group Oy), about 9 invoices
-  a month. The lift column reads *too few invoices to say*: below 20
-  invoices a month a lift is noise, and the page says so instead of
-  inventing a driver.
+  invoices. In 2025-12 nothing is unusual: on the Vendor tab every lift
+  is between ×0.78 and ×1.2, so the large changes are regular vendors
+  billing more. Say that, and do not point at a lift as a finding.
+- Click **Oy Finnish Medical Films Ltd** (the second row). Its 25
+  largest lines are checked with `_predict`. Two are booked to 5100
+  where Aito expects 4600, at about 95%: the assistant would fix them on
+  its own, and **€37,430.50 is at stake if nobody looks** (not a
+  saving). Open a line's `?` for its `$why`: the vendor together with its
+  category (*logistics*) points to 4600.
+  A third flagged line was corrected by a person, so it shows no `$why`.
+- For the new-vendor case, click **AJ-Design Oy** (€0 last month, €47k
+  this month). All three lines are flagged, **€47,353.99 at stake**, and
+  one is a flag a person always looks at. Do not click the top vendor,
+  EL Finance Oy: its lines all fit the pattern.
+- Switch to **CUST-0063** (Tornio Solutions Group Oy). It opens on a
+  month with 6 invoices, and the lift column reads *too few invoices to
+  say*: below 20 invoices a month a lift is noise, and the page says so
+  instead of inventing a driver.
 
 Not in this view yet: revenue, cash, budget and consolidation. The
 margin card is in place but waits for the step-2 books (ADR 0034).
