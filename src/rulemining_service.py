@@ -26,6 +26,7 @@ escalate to a senior signer). See ADR 0014.
 """
 
 from concurrent.futures import ThreadPoolExecutor
+from src.aito_failures import in_this_context
 from dataclasses import dataclass
 
 from src.aito_client import AitoClient, AitoError
@@ -326,7 +327,7 @@ def mine_rules(client: AitoClient, customer_id: str | None = None) -> dict:
 
     all_candidates: list[RuleCandidate] = []
     with ThreadPoolExecutor(max_workers=4) as pool:
-        for batch in pool.map(mine_one, work):
+        for batch in pool.map(in_this_context(mine_one), work):
             all_candidates.extend(batch)
 
     all_candidates.sort(key=lambda c: (c.support_ratio, c.rule_match), reverse=True)

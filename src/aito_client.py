@@ -16,6 +16,7 @@ from typing import Any
 import httpx
 
 from src.config import Config
+from src.aito_failures import record_failure
 from src.schema_write_guard import refuse_prod_schema_write
 
 
@@ -136,7 +137,19 @@ class AitoClient:
     def _url(self, path: str) -> str:
         return f"{self._base_url}/api/v1{path}"
 
-    def _request(
+    def _request(self, method: str, path: str, json: Any | None = None,
+                 timeout: float | None = 120.0) -> Any:
+        """Send one request; a failure is also recorded for the page being computed.
+
+        See src/aito_failures.py: a page computed with a failed call is not cached.
+        """
+        try:
+            return self._send(method, path, json=json, timeout=timeout)
+        except AitoError as exc:
+            record_failure(f"{method} {path}: {exc}")
+            raise
+
+    def _send(
         self,
         method: str,
         path: str,

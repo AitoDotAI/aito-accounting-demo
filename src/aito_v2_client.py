@@ -32,6 +32,7 @@ from src.aito_client import (
     _semaphore_for,
     aito_call_log,
 )
+from src.aito_failures import record_failure
 from src.schema_write_guard import refuse_prod_schema_write
 
 log = logging.getLogger(__name__)
@@ -117,7 +118,19 @@ class AitoV2Client:
         env_segment = f"/env/{self._env}" if self._env else ""
         return f"{self._base_url}{env_segment}/api/v2{path}"
 
-    def _request(
+    def _request(self, method: str, path: str, json: Any | None = None,
+                 timeout: float | None = 120.0) -> Any:
+        """Send one request; a failure is also recorded for the page being computed.
+
+        See src/aito_failures.py: a page computed with a failed call is not cached.
+        """
+        try:
+            return self._send(method, path, json=json, timeout=timeout)
+        except AitoError as exc:
+            record_failure(f"{method} {path}: {exc}")
+            raise
+
+    def _send(
         self,
         method: str,
         path: str,

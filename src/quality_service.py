@@ -525,6 +525,7 @@ def compute_evaluations_matrix(client: AitoClient, customer_id: str) -> dict:
     held-out data, per task, with the baseline."
     """
     from concurrent.futures import ThreadPoolExecutor
+    from src.aito_failures import in_this_context
 
     cid = {"customer_id": customer_id}
 
@@ -604,7 +605,7 @@ def compute_evaluations_matrix(client: AitoClient, customer_id: str) -> dict:
         }
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        results = list(pool.map(evaluate_one, tasks))
+        results = list(pool.map(in_this_context(evaluate_one), tasks))
 
     # Strip the where/test_source we don't want to ship to frontend
     for r in results:
