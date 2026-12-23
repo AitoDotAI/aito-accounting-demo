@@ -56,7 +56,7 @@ Amounts appear on screen in Finnish format (`€37 430,50`).
 | 2 | Month picker (top right) → **2025-12** | Operating spend **€2 105 738,96**; vs 2025-11 **+€360 429,62**; the subtitle says 271 invoices. | Any difference: the rows on shared are not the fixture's. Stop and check the load; these are sums. |
 | 3 | Read the **Margin, rolling 3 months** card | "Not shown: needs step-2 data (ADR 0034): …" | A number appears only if the step-2 books were loaded (#99). Then the script's line is wrong. |
 | 4 | Why it moved → **Account group** (the first tab) | Materials and goods +€233 863,61; External services +€102 949,14; Other operating costs +€23 616,87. The lift column reads "by account: see the Account tab". | — |
-| 5 | **Vendor** tab | EL Finance Oy +€156 936,16 ×1.2; Oy Finnish Medical Films Ltd +€130 172,42 ×1.1; Koy Tampereen Harjuntausta 12-14 ×1.2; Schuravleff Oy ×0.9; Orkla Suomi Finland Oy Ab ×0.9, all grey. Food Systems Oy shows **×0.8 in bold** (rough edge B). | A bold lift other than Food Systems: re-check `vendor_lifts`. Do not call it a finding unrehearsed. |
+| 5 | **Vendor** tab | EL Finance Oy +€156 936,16 ×1.18; Oy Finnish Medical Films Ltd +€130 172,42 ×1.07; Koy Tampereen Harjuntausta 12-14 ×1.20; Schuravleff Oy ×0.89; Orkla Suomi Finland Oy Ab ×0.89, all grey. Food Systems Oy shows **×0.78 in bold** (rough edge B). | A bold lift other than Food Systems: re-check `vendor_lifts`. Do not call it a finding unrehearsed. |
 | 6 | Click **Oy Finnish Medical Films Ltd** | Card "Lines behind Oy Finnish Medical Films Ltd", "Checked the 25 largest of 33". **€37 430,50 at stake if nobody looks**, and "Would fix on its own: 2 (€37 430,50)". Two lines, INV-007976 (€19 513,00) and INV-002964 (€17 917,50), carry "GL code mismatch — uses 5100 (Toimitilakulut), expected 4600 (Rahti- ja kuljetuskulut)". | Other lines flagged, or different euros: re-check `medical_films`. |
 | 7 | Click the **?** beside INV-007976's flag | "Why GL 4600?" at about 96%. **Rough edge A:** with developer view off, the vendor and category pattern (×5.7) is folded into "Other signals". | — |
 | 8 | A third line is marked "corrected by a person; no explanation shown" (INV-000980) | That is by design: a corrected line shows no `$why`. | If it is missing, someone's correction on shared was undone. |
@@ -82,11 +82,11 @@ on. Choose one, Antti:
   would then rest on the vendor alone, but the flags and `$p` would
   change, so the step would need re-checking.
 
-**B. Food Systems Oy reads "×0.8" in bold, while the note says ×0.8–×1.25
-is grey.** Its lift is 0.78: outside the band, so it is bold, but it is
-shown to one decimal. If asked: "0.78, just under the band; it is four
-invoices." A display fix (show two decimals) is proposed separately. The
-band itself is Antti's interim rule until `liftInterval` ships.
+**B. Food Systems Oy's ×0.78 is bold.** It is just under the grey band
+(×0.8–×1.25), so it is shown as outside it, on four invoices. If asked:
+"just under the band, on four invoices; not a finding". The band is
+Antti's interim rule until `liftInterval` ships. (Lifts show two decimals
+since #132. Before, this one read "×0.8", the band's edge.)
 
 **C. Everything in sections 3 and 4 is local until the re-check passes.**
 Shared pools 255 tenants. A `customer_id` condition is evidence, not a
