@@ -1213,6 +1213,56 @@ def cfo_lines(customer_id: str = Query(...), month: str = Query(...),
         return {"error": public_demo.error_text(exc)}
 
 
+IC_NOT_LOADED = ("the intercompany data is not loaded (ADR 0036: data/generate_groups.py writes it; "
+                 "loading it into Aito is a separate step)")
+
+
+@app.get("/api/cfo/groups")
+def cfo_groups():
+    """The groups of tenants (ADR 0036), with their parent and members."""
+    from src.cfo_group import read_all
+    if not _use_v2:
+        return {"error": "needs the Aito v2 API", "groups": []}
+    try:
+        rows = read_all(v2_client, "ic_group_members", {})
+    except AitoError as exc:
+        return {"error": f"{IC_NOT_LOADED}: {public_demo.error_text(exc)}", "groups": []}
+    except RuntimeError as exc:
+        return {"error": public_demo.error_text(exc), "groups": []}
+    groups: dict[str, dict] = {}
+    for r in rows:
+        g = groups.setdefault(r["group_id"], {"group_id": r["group_id"], "parent": None, "members": []})
+        g["members"].append(r["customer_id"])
+        if r["role"] == "parent":
+            g["parent"] = r["customer_id"]
+    return {"groups": sorted(groups.values(), key=lambda g: g["group_id"])}
+
+
+@app.get("/api/cfo/group/ic")
+def cfo_group_ic(group_id: str = Query(...), month: str = Query(...)):
+    """A group's intercompany lines for a month: pairs, $p, auto or a person, the reason."""
+    from src.cfo_group import build_ic_view
+    _require_month(month)
+    if not _use_v2:
+        # The pair-scoring query is verified on the v2 API only (ADR 0036).
+        return {"error": "needs the Aito v2 API"}
+    key = derived_key("cfo_group_ic", group_id, month)
+    cached = cache.get(key)
+    if cached:
+        return cached
+    try:
+        # One load is up to ~150 _predict calls and a full customers read.
+        result = build_ic_view(v2_client, group_id, month)
+        cache.set(key, result, ttl=_ttl(600), local_only=True)
+        return result
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from None
+    except AitoError as exc:
+        return {"error": f"{IC_NOT_LOADED}: {public_demo.error_text(exc)}"}
+    except RuntimeError as exc:
+        return {"error": public_demo.error_text(exc)}
+
+
 @app.get("/api/quality/overview")
 def quality_overview(customer_id: str = Query(...)):
     """Quality metrics for a customer."""
