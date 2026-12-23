@@ -11,6 +11,7 @@ import { useCustomerEffect } from "@/lib/use-customer-effect";
 import { apiFetch, fmtAmount } from "@/lib/api";
 import { glLabel } from "@/lib/gl-labels";
 import { relateExample } from "@/lib/cfo-relate-example";
+import { isNearOne, NEAR_ONE } from "@/lib/lift-display";
 import type { AitoPanelConfig, WhyFactor } from "@/lib/types";
 
 // The CFO view (ADR 0033): the month's spend, where it is heading, why it
@@ -320,7 +321,8 @@ export default function CfoPage() {
                 ? `The ${drivers.rows.filter((d) => d.key !== null).length} largest are shown, and the others are summed in one row.`
                 : "All are shown."}{" "}
               &ldquo;Unusual&rdquo; is Aito <code>_relate</code>: how much more often this appears in this month
-              than in the tenant&apos;s other months. It counts invoices, not euros.
+              than in the tenant&apos;s other months. It counts invoices, not euros. A lift between
+              ×{NEAR_ONE.low} and ×{NEAR_ONE.high} is grey: too close to 1 to call unusual.
             </div>
             <div style={{ overflowX: "auto" }}><table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
               <thead><tr style={{ color: "var(--text3)", textAlign: "left", background: "var(--surface2)" }}>
@@ -347,7 +349,9 @@ export default function CfoPage() {
                         : drivers.too_few_invoices
                         ? <span style={{ color: "var(--text3)" }}>too few invoices to say</span>
                         : d.unusual
-                          ? <span title={`${d.unusual.in_month} of ${d.unusual.invoices_in_month} invoices this month`}>
+                          ? <span title={`${d.unusual.in_month} of ${d.unusual.invoices_in_month} invoices this month`}
+                                  data-near-one={String(isNearOne(d.unusual.lift))}
+                                  style={isNearOne(d.unusual.lift) ? { color: "var(--text3)" } : { fontWeight: 600 }}>
                               ×{d.unusual.lift.toFixed(1)}
                             </span>
                           : <span style={{ color: "var(--text3)" }}>not unusual</span>}

@@ -91,3 +91,39 @@ test("the drivers note describes only the rows that are there", async () => {
     assert.ok(!text.includes("Revenue, margin"), "the spend note denies the margin card below it");
   } finally { await browser.close(); server.close(); }
 });
+
+test("a lift close to 1 is greyed and a large one is not", async () => {
+  // Antti, 23.12.2026: until _relate's liftInterval decides "unusual",
+  // a lift within x0.8-1.25 must not read as a finding.
+  const vendorRows = {
+    rows: [
+      { key: "Tavallinen Oy", this_month: 300, previous_month: 100, change: 200,
+        unusual: { lift: 1.1, in_month: 30, invoices_in_month: 271 } },
+      { key: "Uusi Toimittaja Oy", this_month: 150, previous_month: 50, change: 100,
+        unusual: { lift: 2.4, in_month: 9, invoices_in_month: 271 } },
+    ],
+    too_few_invoices: false, min_invoices: null, lift_unavailable: null,
+  };
+  const report = { ...REPORT, drivers: { ...REPORT.drivers, vendor: vendorRows } };
+  const server = serveOut().listen(0);
+  const port = (server.address() as { port: number }).port;
+  const browser = await chromium.launch({ executablePath: chromiumPath() });
+  try {
+    const page = await browser.newPage();
+    await page.route("**/api/**", async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      const body = path === "/api/cfo/report" ? report
+        : path === "/api/cfo/margin" ? { available: false, reason: "needs step-2 data" }
+        : path === "/api/customers" ? { customers: [] } : {};
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    });
+    await page.goto(`http://localhost:${port}/cfo/?customer_id=CUST-0001`);
+    const near = page.getByText("×1.1", { exact: true });
+    const far = page.getByText("×2.4", { exact: true });
+    await far.waitFor({ timeout: 10000 });
+
+    assert.equal(await near.getAttribute("data-near-one"), "true");
+    assert.equal(await far.getAttribute("data-near-one"), "false");
+    assert.ok((await page.innerText("body")).includes("too close to 1"), "the page does not say why some lifts are grey");
+  } finally { await browser.close(); server.close(); }
+});
