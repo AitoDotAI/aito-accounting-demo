@@ -174,6 +174,23 @@ view finds it. Nothing planted is shown as a finding.
    query on synthetic rows in CI.
 4. After 15.1: the view, behind tests, then an adversary pass.
 
+### Progress (2026-12-23)
+
+- **Rates:** `src/fx_rates.py` over an ECB extract
+  (`data/sources/ecb_reference_rates.csv`): each conversion names its rate
+  and date, a holiday carries the last published rate and says so, and a
+  date outside the table is an error.
+- **Entities and intercompany lines:** `data/cross_border_group.py`
+  generates the Swedish parent (BAS, SEK) and the Swiss subsidiary (KMU,
+  CHF) for 2025: 49 intercompany pairs among 487 ledger lines, using only
+  verified accounts. The Swiss side's intercompany lines sit on 1100/2000
+  with its third parties. The processes and their rates are named
+  assumptions. Loaded nowhere.
+- **Comparing a pair:** `src/ic_currency.py` splits a pair's EUR difference
+  into the amount the sides disagree on and the part due to the two rate
+  dates.
+- The UK entity stays ungenerated until its chart is verified.
+
 ## Out of scope
 
 - Eliminating investments in subsidiaries against equity, goodwill and
