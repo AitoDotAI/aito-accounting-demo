@@ -92,6 +92,8 @@ def test_a_month_without_sales_is_no_margin_not_minus_infinity():
 def test_the_endpoint_says_it_needs_step2_data_until_the_books_are_loaded(monkeypatch):
     from fastapi.testclient import TestClient
     import src.app as app_module
+    # The roster is read from data/customers.json when it exists: pin it.
+    monkeypatch.setattr(app_module, "_load_known_customers", lambda: {TENANT})
     monkeypatch.setattr(app_module, "v2_client", Books(missing=True))
 
     body = TestClient(app_module.app).get("/api/cfo/margin", params={"customer_id": TENANT, "month": "2026-03"}).json()
@@ -102,6 +104,8 @@ def test_the_endpoint_says_it_needs_step2_data_until_the_books_are_loaded(monkey
 def test_the_endpoint_refuses_a_month_that_is_not_yyyy_mm(monkeypatch):
     from fastapi.testclient import TestClient
     import src.app as app_module
+    # The roster is read from data/customers.json when it exists: pin it.
+    monkeypatch.setattr(app_module, "_load_known_customers", lambda: {TENANT})
 
     response = TestClient(app_module.app).get("/api/cfo/margin", params={"customer_id": TENANT, "month": "March"})
 
