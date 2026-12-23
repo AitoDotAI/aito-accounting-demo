@@ -138,6 +138,9 @@ export default function CfoPage() {
   const [field, setField] = useState<DriverField>("vendor");
   const [lines, setLines] = useState<Lines | null>(null);
   const [linesLoading, setLinesLoading] = useState(false);
+  // Why a driver's lines are missing: the backend's {error} answer or a failed
+  // request. Either way the card says so, rather than vanishing.
+  const [linesError, setLinesError] = useState<{ key: string; text: string } | null>(null);
   const [margin, setMargin] = useState<Margin | null>(null);
 
   // The margin card follows the report's month; it needs the step-2 books.
@@ -153,7 +156,7 @@ export default function CfoPage() {
 
   useCustomerEffect(() => {
     let current = true;
-    setReport(null); setError(null); setReportError(null); setLines(null);
+    setReport(null); setError(null); setReportError(null); setLines(null); setLinesError(null);
     const query = month ? `&month=${month}` : "";
     apiFetch<Report>(`/api/cfo/report?customer_id=${encodeURIComponent(customerId)}${query}`)
       .then((d) => {
@@ -167,11 +170,19 @@ export default function CfoPage() {
 
   const openDriver = (key: string) => {
     if (!report?.month) return;
-    setLinesLoading(true); setLines(null);
+    setLinesLoading(true); setLines(null); setLinesError(null);
     const forCustomer = customerId;
+    const failed = (text: string) => setLinesError({ key: driverLabel(field, key), text });
     apiFetch<Lines>(`/api/cfo/lines?customer_id=${encodeURIComponent(customerId)}&month=${report.month}` +
       `&field=${field}&key=${encodeURIComponent(key)}`)
-      .then((d) => { if (customerRef.current === forCustomer) setLines(d); })
+      .then((d) => {
+        if (customerRef.current !== forCustomer) return;
+        if (d.error) failed(d.error);
+        else setLines(d);
+      })
+      .catch((err) => {
+        if (customerRef.current === forCustomer) failed(err instanceof Error ? err.message : String(err));
+      })
       .finally(() => setLinesLoading(false));
   };
 
@@ -285,7 +296,7 @@ export default function CfoPage() {
               <span style={{ display: "flex", gap: 6 }}>
                 {(Object.keys(FIELD_LABELS) as DriverField[]).map((f) => (
                   <button key={f} className={`btn ${f === field ? "btn-primary" : "btn-outline"}`}
-                          onClick={() => { setField(f); setLines(null); }}>
+                          onClick={() => { setField(f); setLines(null); setLinesError(null); }}>
                     {FIELD_LABELS[f]}
                   </button>
                 ))}
@@ -341,6 +352,12 @@ export default function CfoPage() {
           </div>
 
           {/* 4-5. The lines behind it, and what is at stake */}
+          {linesError && !linesLoading && (
+            <div className="card">
+              <div className="card-header"><span className="card-title">Lines behind {linesError.key}</span></div>
+              <div style={{ padding: 16, color: "var(--red)" }}>The lines could not be loaded: {linesError.text}</div>
+            </div>
+          )}
           {(lines || linesLoading) && (
             <div className="card">
               <div className="card-header">
@@ -353,8 +370,7 @@ export default function CfoPage() {
                   </span>
                 )}
               </div>
-              {lines?.error && <div style={{ padding: 16, color: "var(--red)" }}>{lines.error}</div>}
-              {lines && !lines.error && (
+              {lines && (
                 <>
                   <div style={{ padding: "10px 16px", fontSize: 13 }}>
                     <strong>{fmtAmount(lines.at_stake.euros)}</strong> at stake if nobody looks
