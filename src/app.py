@@ -1170,6 +1170,24 @@ def cfo_report(customer_id: str = Query(...), month: str | None = None):
     return result
 
 
+@app.get("/api/cfo/margin")
+def cfo_margin(customer_id: str = Query(...), month: str = Query(...)):
+    """The rolling 3-month margin card; until the step-2 books are loaded it says so, with no number."""
+    from src.margin_report import margin_card
+    _require_month(month)
+    key = derived_key("cfo_margin", customer_id, month)
+    cached = cache.get(key)
+    if cached:
+        return cached
+    try:
+        result = margin_card(v2_client, customer_id, month)
+    except RuntimeError as exc:
+        return {"available": False, "reason": public_demo.error_text(exc)}
+    if result["available"]:
+        cache.set(key, result, ttl=_ttl(600), local_only=True)
+    return result
+
+
 @app.get("/api/cfo/lines")
 def cfo_lines(customer_id: str = Query(...), month: str = Query(...),
               field: str = Query(...), key: str = Query(...)):
