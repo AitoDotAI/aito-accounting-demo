@@ -24,12 +24,16 @@ const STUBS: Record<string, unknown> = {
     matched_by_aito: 0, matched_by_reference: 0, avg_confidence: 0, match_rate: 0 } },
 };
 
-async function load(url: string): Promise<{ asked: string[]; errors: string[] }> {
+async function load(url: string, cpuSlowdown = 1): Promise<{ asked: string[]; errors: string[] }> {
   const server = serveOut().listen(0);
   const port = (server.address() as { port: number }).port;
   const browser = await chromium.launch({ executablePath: chromiumPath() });
   try {
     const page = await (await browser.newContext()).newPage();   // empty localStorage
+    if (cpuSlowdown > 1) {
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Emulation.setCPUThrottlingRate", { rate: cpuSlowdown });
+    }
     const asked: string[] = [];
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(String(e)));
@@ -41,7 +45,16 @@ async function load(url: string): Promise<{ asked: string[]; errors: string[] }>
       await route.fulfill({ status: 200, contentType: "application/json",
         body: JSON.stringify(STUBS[u.pathname] ?? {}) });
     });
+    // Wait for the page's first customer-scoped request rather than a fixed
+    // time: on a loaded machine the first render can come after the network
+    // is already idle (seen at 11 s under 16x CPU throttling), and a fixed
+    // wait then reads "asked for nothing". Settling after it still catches
+    // a later request for another tenant, which is what these tests guard.
+    const firstScoped = page.waitForRequest(
+      (r) => r.url().includes("/api/") && new URL(r.url()).searchParams.has("customer_id"),
+      { timeout: 30_000 });
     await page.goto(`http://localhost:${port}${url}`);
+    await firstScoped;
     await page.waitForLoadState("networkidle");
     await page.waitForTimeout(500);
     return { asked, errors };
@@ -60,6 +73,15 @@ test("a URL that names a customer never makes the default tenant's requests", as
 
 test("with no customer in the URL the default tenant is still the one asked for", async () => {
   const { asked } = await load("/matching/");
+
+  assert.deepEqual([...new Set(asked)], ["CUST-0001"], `requested: ${asked.join(", ")}`);
+});
+
+test("on a slow machine the default tenant is still the one asked for, not nothing", async () => {
+  // td-20261222114542798857: under load the first render came after the
+  // network was idle, and the test read "asked for nothing". 16x CPU
+  // throttling reproduces it (first request at 11 s).
+  const { asked } = await load("/matching/", 16);
 
   assert.deepEqual([...new Set(asked)], ["CUST-0001"], `requested: ${asked.join(", ")}`);
 });
