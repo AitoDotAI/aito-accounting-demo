@@ -286,3 +286,35 @@ def test_a_sale_waiting_on_a_persons_match_says_so_in_both_months():
         ("pending a person's match", "the buyer's line PUR-1, booked 2025-03-03 without a shared reference, "
                                      "is with a person")]
     assert [d["reason"] for d in march["differences"]] == ["needs a person"]
+
+
+# ── A buyer line booked in parts (td-20261223135647868874) ───────────
+
+def test_a_purchase_booked_in_two_lines_on_one_reference_is_eliminated_in_full():
+    # Two partial deliveries of one lot: both lines carry the seller's
+    # reference, and together they are the invoice.
+    result = consolidate("2025-03", MEMBERS, [sale("IC-1", 300.0, "2025-03-10")],
+                         [purchase("IC-1", 120.0, "2025-03-12"), purchase("IC-1", 180.0, "2025-03-20")])
+
+    assert result["eliminated"] == 300.0
+    assert result["differences"] == []
+
+
+def test_a_part_booked_after_the_month_end_is_a_timing_difference_for_the_rest():
+    result = consolidate("2025-03", MEMBERS, [sale("IC-1", 300.0, "2025-03-10")],
+                         [purchase("IC-1", 120.0, "2025-03-12"), purchase("IC-1", 180.0, "2025-04-02")])
+
+    assert result["eliminated"] == 120.0
+    assert [(d["reason"], d["seller_amount"], d["buyer_amount"], d["detail"]) for d in result["differences"]] == [
+        ("timing", 300.0, 120.0, "the buyer booked the rest, 180.00, on 2025-04-02, after the month end")]
+
+
+def test_a_late_part_that_leaves_a_residual_is_an_amount_difference_naming_both():
+    # 120 now and 165 later make 285 of 300: the late part is timing, but
+    # 15 is still a real mismatch and must not hide behind "timing".
+    result = consolidate("2025-03", MEMBERS, [sale("IC-1", 300.0, "2025-03-10")],
+                         [purchase("IC-1", 120.0, "2025-03-12"), purchase("IC-1", 165.0, "2025-04-02")])
+
+    assert result["eliminated"] == 120.0
+    assert [(d["reason"], d["detail"]) for d in result["differences"]] == [
+        ("amount", "165.00 booked after the month end, on 2025-04-02; 15.00 still unexplained")]
