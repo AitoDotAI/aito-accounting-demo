@@ -26,6 +26,7 @@ from datetime import date, timedelta
 from src.fx_rates import rate_on
 
 MONTHS = [f"2025-{m:02d}" for m in range(1, 13)]
+TWO_YEARS = [f"{y}-{m:02d}" for y in (2024, 2025) for m in range(1, 13)]
 UK_GAP = ("UK subsidiary on Xero: not generated, because Xero's default UK chart is not verified "
           "(ADR 0037, sources table)")
 
@@ -33,6 +34,19 @@ MEMBERS = {
     "SE-PARENT": {"name": "Fjällvik Holding AB", "country": "SE", "system": "fortnox_bas", "currency": "SEK"},
     "CH-SUB": {"name": "Fjällvik Präzision AG", "country": "CH", "system": "abacus_kmu", "currency": "CHF"},
 }
+
+# Twelve groups shaped alike: an accounting firm's book of client groups
+# (docs/notes/ic-recognition-preregistration.md). Group 0 is the group above.
+FAMILIES = ["Fjällvik", "Björkudden", "Granlid", "Ekholm", "Strandvik", "Lövberg",
+            "Myrås", "Tallbacka", "Vindö", "Hagaby", "Sjöhult", "Bergslund"]
+FORMER_FAMILIES = ["Nordvik", "Östanå", "Furulund", "Askvik", "Ljungdal", "Hällnäs",
+                   "Rosendal", "Kvarnby", "Solberga", "Norrby", "Åkerö", "Lindås"]
+GROUPS = len(FAMILIES)
+
+# How the other side's register holds a group member's name, condition D1 of
+# the pre-registration. Illustrative assumptions, not measured; never quoted.
+NAME_VARIANTS = {"exact": 0.55, "variant": 0.20, "short": 0.10, "former": 0.10, "typo": 0.05}
+LONG_LEGAL_FORMS = {"AB": "Aktiebolag", "AG": "Aktiengesellschaft"}
 
 ASSUMPTIONS = {
     "management_fee_sek": {"value": (110_000, 130_000), "source": "assumption",
@@ -76,7 +90,7 @@ TEXTS = {
 # Third parties: (account, balance account, counterparty, text, monthly count, amount range).
 THIRD_PARTIES = {
     "SE-PARENT": [
-        ("3001", "1510", "Fjällvik Bygg AB", "Försäljning", (1, 2), (20_000, 90_000)),
+        ("3001", "1510", "{family} Bygg AB", "Försäljning", (1, 2), (20_000, 90_000)),
         ("3001", "1510", "Nordhamn Logistik AB", "Försäljning", (2, 4), (15_000, 120_000)),
         ("3001", "1510", "Ekbacken Fastigheter AB", "Försäljning", (1, 3), (10_000, 60_000)),
         ("3106", "1510", "Sörby Maschinen GmbH", "Försäljning varor EU", (1, 2), (30_000, 150_000)),
@@ -142,17 +156,60 @@ def _local_amount(invoice_amount: float, invoice_currency: str, currency: str, b
     return round(eur * rate_on(currency, booked).units_per_eur, 2)
 
 
+def group_members(group: int) -> dict:
+    """Group `group`'s two members, with the family name and the parent's former name."""
+    family = FAMILIES[group]
+    names = {"SE-PARENT": f"{family} Holding AB", "CH-SUB": f"{family} Präzision AG"}
+    former = f"{FORMER_FAMILIES[group]} Invest AB"
+    return {e: {**m, "name": names[e], "family": family, "former_name": former if e == "SE-PARENT" else None}
+            for e, m in MEMBERS.items()}
+
+
+def _register_name(member: dict, line_id: str) -> tuple[str, str]:
+    """How the other side's register holds this member's name (condition D1), and which kind it is."""
+    rng = _rng("register-name", line_id)
+    draw, edge = rng.random(), 0.0
+    for kind, share in NAME_VARIANTS.items():
+        edge += share
+        if draw < edge:
+            break
+    name = member["name"]
+    if kind == "variant":
+        legal = name.split()[-1]
+        options = [_fold(name.rsplit(" ", 1)[0]).upper(), f"{name.rsplit(' ', 1)[0]} {LONG_LEGAL_FORMS[legal]}"]
+        return rng.choice(options), kind
+    if kind == "short":
+        return member["family"], kind
+    if kind == "former":
+        # Only the parent was renamed; a line naming the subsidiary keeps its name.
+        return (member["former_name"], kind) if member["former_name"] else (name, "exact")
+    if kind == "typo":
+        i = rng.randrange(1, len(member["family"]))
+        return name[:i] + name[i + 1:], kind
+    return name, kind
+
+
+def _fold(text: str) -> str:
+    """Diacritics folded, as a register exported without them would hold the name."""
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+
+
 def _line(entity_id, line_id, booked, account, balance, counterparty, country, text, invoice_currency,
-          invoice_amount, amount_local, rng, invoice_number, truth, planted, role=None) -> dict:
+          invoice_amount, amount_local, rng, invoice_number, truth, planted, members, group_id,
+          role=None, registered_as=None) -> dict:
+    """One ledger line. `registered_as` is the name the register shows, if not `counterparty`'s own."""
     with_reg = rng.random() < ASSUMPTIONS["counterparty_reg_share"]["value"][entity_id]
-    member = MEMBERS[entity_id]
-    return {"line_id": line_id, "entity_id": entity_id, "system": member["system"], "currency": member["currency"],
-            "booked": booked.isoformat(), "invoice_number": invoice_number, "account_number": account,
-            "balance_account": balance, "counterparty_name": counterparty,
+    member = members[entity_id]
+    shown, kind = registered_as if registered_as else (counterparty, None)
+    return {"line_id": line_id, "group_id": group_id, "entity_id": entity_id, "system": member["system"],
+            "currency": member["currency"], "booked": booked.isoformat(), "invoice_number": invoice_number,
+            "account_number": account, "balance_account": balance, "counterparty_name": shown,
             "counterparty_reg": _registration(counterparty, country) if with_reg else "",
             "text": text, "invoice_currency": invoice_currency, "invoice_amount": round(invoice_amount, 2),
             "amount_local": amount_local, "role": role,
-            "true_ic_reference": truth[0], "true_ic_type": truth[1], "planted": planted}
+            "true_ic_reference": truth[0], "true_ic_type": truth[1], "planted": planted,
+            **({"planted_name": kind} if kind else {})}
 
 
 def _invoices_this_month(kind: str, month: str, rng: random.Random) -> list[float]:
@@ -165,19 +222,27 @@ def _invoices_this_month(kind: str, month: str, rng: random.Random) -> list[floa
     return [ASSUMPTIONS["loan_interest_sek"]["value"]] if month[5:] in ("03", "06", "09", "12") else []
 
 
-def _intercompany(month: str) -> list[dict]:
-    lines = []
+def _seed(group: int, *parts: str) -> random.Random:
+    # Group 0 keeps the seeds of PR #110, so its lines are unchanged.
+    return _rng(*parts) if group == 0 else _rng(f"group-{group}", *parts)
+
+
+def _intercompany(month: str, group: int, names: str) -> list[dict]:
+    lines, members = [], group_members(group)
+    group_id, prefix = f"G{group:02d}", "" if group == 0 else f"G{group:02d}-"
+    year = month[:4]
     for kind, (seller, buyer, s_account, s_balance, b_account, b_wrong, b_balance) in FLOWS.items():
-        rng = _rng("ic", kind, month)
+        rng = _seed(group, "ic", kind, month)
         for n, amount in enumerate(_invoices_this_month(kind, month, rng)):
-            reference = f"IC-{kind[:3].upper()}-{month}-{n}"
-            currency = MEMBERS[seller]["currency"]
+            reference = f"{prefix}IC-{kind[:3].upper()}-{month}-{n}"
+            currency = members[seller]["currency"]
             issued = date.fromisoformat(f"{month}-{rng.randint(1, 28):02d}")
             low, high = ASSUMPTIONS["booking_lag_days"]["value"]
             booked = issued + timedelta(days=rng.randint(low, high))
-            invoice_number = f"F{rng.randint(10000, 99999)}" if seller == "SE-PARENT" else f"RE-2025-{rng.randint(1000, 9999)}"
+            invoice_number = (f"F{rng.randint(10000, 99999)}" if seller == "SE-PARENT"
+                              else f"RE-{year}-{rng.randint(1000, 9999)}")
             seller_text, buyer_text = TEXTS[kind] if seller == "SE-PARENT" else TEXTS[kind][::-1]
-            period = month if kind != "loan interest" else f"Q{(int(month[5:]) - 1) // 3 + 1} 2025"
+            period = month if kind != "loan interest" else f"Q{(int(month[5:]) - 1) // 3 + 1} {year}"
 
             seller_planted, buyer_planted = [], []
             seller_balance = s_balance
@@ -200,37 +265,50 @@ def _intercompany(month: str) -> list[dict]:
                 text = f"{text} {invoice_number}"
 
             truth = (reference, kind)
-            lines.append(_line(seller, f"{reference}-S", issued, s_account, seller_balance, MEMBERS[buyer]["name"],
-                               MEMBERS[buyer]["country"], f"{seller_text.format(period=period)} {invoice_number}",
+            seller_id, buyer_id = f"{reference}-S", f"{reference}-B"
+            varied = names == "varied"
+            lines.append(_line(seller, seller_id, issued, s_account, seller_balance, members[buyer]["name"],
+                               members[buyer]["country"], f"{seller_text.format(period=period)} {invoice_number}",
                                currency, amount, round(amount, 2), rng, invoice_number, truth,
-                               seller_planted, role="seller"))
-            lines.append(_line(buyer, f"{reference}-B", booked, buyer_account, buyer_balance, MEMBERS[seller]["name"],
-                               MEMBERS[seller]["country"], text, currency, booked_amount,
-                               _local_amount(round(booked_amount, 2), currency, MEMBERS[buyer]["currency"], booked),
-                               rng, invoice_number, truth, buyer_planted, role="buyer"))
+                               seller_planted, members, group_id, role="seller",
+                               registered_as=_register_name(members[buyer], seller_id) if varied else None))
+            lines.append(_line(buyer, buyer_id, booked, buyer_account, buyer_balance, members[seller]["name"],
+                               members[seller]["country"], text, currency, booked_amount,
+                               _local_amount(round(booked_amount, 2), currency, members[buyer]["currency"], booked),
+                               rng, invoice_number, truth, buyer_planted, members, group_id, role="buyer",
+                               registered_as=_register_name(members[seller], buyer_id) if varied else None))
     return lines
 
 
-def _third_party(entity_id: str, month: str) -> list[dict]:
-    lines, member = [], MEMBERS[entity_id]
+def _third_party(entity_id: str, month: str, group: int) -> list[dict]:
+    members = group_members(group)
+    member, lines = members[entity_id], []
+    group_id, prefix = f"G{group:02d}", "" if group == 0 else f"G{group:02d}-"
     country = member["country"]
     for i, (account, balance, counterparty, text, count, (low, high)) in enumerate(THIRD_PARTIES[entity_id]):
-        rng = _rng("third", entity_id, month, counterparty)
+        counterparty = counterparty.format(family=member["family"])
+        rng = _seed(group, "third", entity_id, month, counterparty)
         for n in range(rng.randint(*count)):
             day = date.fromisoformat(f"{month}-{rng.randint(1, 28):02d}")
             amount = round(rng.uniform(low, high), 2)
             number = f"{counterparty[:3].upper()}-{rng.randint(10000, 99999)}"
-            lines.append(_line(entity_id, f"{entity_id}-{month}-{i:02d}-{n}", day, account, balance, counterparty,
-                               country, f"{text} {number}", member["currency"], amount, amount, rng, number,
-                               ("", "not intercompany"), []))
+            lines.append(_line(entity_id, f"{prefix}{entity_id}-{month}-{i:02d}-{n}", day, account, balance,
+                               counterparty, country, f"{text} {number}", member["currency"], amount, amount,
+                               rng, number, ("", "not intercompany"), [], members, group_id))
     return lines
 
 
-def ledger_lines() -> list[dict]:
-    """Both entities' ledger lines for 2025, intercompany and third-party, in booking order."""
+def ledger_lines(group: int = 0, names: str = "exact", months: list[str] = MONTHS) -> list[dict]:
+    """One group's ledger lines, intercompany and third-party, in booking order.
+
+    `names` is "exact" (D0) or "varied" (D1: intercompany counterparties named as
+    the other side's register holds them, at NAME_VARIANTS' illustrative rates).
+    """
+    if names not in ("exact", "varied"):
+        raise ValueError(f"names must be 'exact' or 'varied', got {names!r}")
     lines = []
-    for month in MONTHS:
-        lines.extend(_intercompany(month))
+    for month in months:
+        lines.extend(_intercompany(month, group, names))
         for entity_id in MEMBERS:
-            lines.extend(_third_party(entity_id, month))
+            lines.extend(_third_party(entity_id, month, group))
     return sorted(lines, key=lambda line: (line["booked"], line["line_id"]))

@@ -344,3 +344,51 @@ A dry run without an engine (data, splits, rules only, no Aito answers) is
 allowed, to check that the code does what this note says. Anything it
 changes becomes a dated amendment here, before the run. The result goes
 to `ic-recognition-result.md`, and this note is not edited after the run.
+
+## Amendment, 2026-12-23, after the engine-free dry run, before the judged run
+
+The dry run built the data, splits and rules, with no engine and no Aito
+answers (`scripts/probe_ic_recognition.py --dry-run`). Its sizes match the
+power section:
+
+| | D0 and D1 |
+|---|---|
+| History lines | 9,135 |
+| Test lines | 3,025 |
+| Test intercompany lines | 312 CH, 310 SE |
+| Test purchases | 314 |
+| History pairs | 4,231 |
+| Candidates per test purchase | 4.8 |
+| True sale inside the window | 314 of 314 |
+
+Every table is under the free image's cap.
+
+Three places where the code reads the note, stated so the run is judged
+against them:
+
+- **"Not yet matched" candidates.** Candidates are every sale in the
+  window, with no exclusion of sales matched earlier. Excluding them makes
+  each arm depend on its own earlier answers. Pre-registration 2 for
+  intercompany matching did the same.
+- **`same_kind`** uses TK (the keyword map, falling back to TA) on both the
+  purchase and the sale.
+- **Former names.** The former-name draw applies to lines naming the
+  parent. On a line naming the subsidiary, which has no former name, it
+  keeps the exact name.
+
+**What the dry run already shows, without Aito:**
+
+- **Type:** TK is right on 312 of 312 CH lines and 310 of 310 SE lines, on
+  both conditions. TA is right on 99.0% of CH lines and 76.8% of SE lines.
+  The generator's line texts are templated, so the keyword rule reads the
+  type off them. Aito cannot be 5 points above 100%, so **T cannot meet bar
+  5**. That is decided by the data, before the run. T is reported as
+  measured. The templating is a limit of the generated set: real texts
+  vary, and a set with varied texts would need a new registration.
+- **Matching:** RM is right on 98.4% (309 of 314).
+- **Recognition:**
+  - D0: R1-R3 are 100% on both entities.
+  - D1, CH: R1 97.0%, R2 98.2%, R3 98.7%.
+  - D1, SE: R1-R3 99.8-99.9%.
+
+Nothing else changes.
