@@ -7,8 +7,15 @@ import src.app as app_module
 from tests.test_cfo_report import TENANT, FakeClient, history
 
 
+def pin_roster(monkeypatch):
+    # The app checks customer_id against data/customers.json when that file
+    # exists, so pin the roster: the result must not depend on the checkout.
+    monkeypatch.setattr(app_module, "_load_known_customers", lambda: {TENANT})
+
+
 @pytest.fixture
 def client(monkeypatch):
+    pin_roster(monkeypatch)
     monkeypatch.setattr(app_module, "v2_client", FakeClient(history()))
     monkeypatch.setattr(app_module, "_cfo_invoices", lambda customer_id: history())
     return TestClient(app_module.app)
@@ -54,6 +61,7 @@ def test_a_line_corrected_after_it_was_shown_loses_its_why_on_reopen(monkeypatch
     overrides = []
     fake.search = (lambda table, where, limit=10: {"hits": list(overrides), "total": len(overrides)}
                    if table == "overrides" else FakeClient.search(fake, table, where, limit))
+    pin_roster(monkeypatch)
     monkeypatch.setattr(app_module, "v2_client", fake)
     monkeypatch.setattr(app_module, "_cfo_invoices", lambda customer_id: history())
     monkeypatch.setattr("src.cfo_report.scan_invoice", lambda client, inv: Flag())
