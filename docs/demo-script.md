@@ -56,7 +56,7 @@
 > 4400 Aineet ja tarvikkeet, 5300 Vakuutusmaksut — named the way your
 > bookkeepers name them; the numbering is illustrative."
 
-### 2 — Switch customer to show isolation [~30 sec]
+### 2 — Switch customer to show per-tenant scoping [~30 sec]
 
 Click the customer dropdown. Search for "small". Pick **CUST-0254**
 (16 invoices, small tier).

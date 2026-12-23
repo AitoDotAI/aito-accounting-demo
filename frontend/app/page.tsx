@@ -62,8 +62,8 @@ const PANEL_CONFIG: AitoPanelConfig = {
     'One Aito instance, 255 tenants, no per-tenant model files. Each ' +
     '<code style="font-size:11px;color:var(--aito-accent)">_predict</code> carries ' +
     '<code style="font-size:11px;color:var(--aito-accent)">customer_id</code> in the ' +
-    'where clause; tenants\' histories condition independently. Cold-start is honest, ' +
-    'cross-tenant leakage is structurally impossible.',
+    'where clause; tenants\' histories condition independently. Cold-start is honest. ' +
+    'This is scoping, not isolation: data that must be kept apart belongs in a database per customer.',
   query: JSON.stringify(
     {
       from: "invoices",

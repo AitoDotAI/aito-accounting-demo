@@ -17,7 +17,7 @@ Where the [grocery-store demo](https://github.com/AitoDotAI/aito-demo) shows 13 
 await axios.post(`${aitoUrl}/api/v1/_predict`, {
   from: "invoices",
   where: {
-    customer_id: "CUST-A",      // <-- the entire isolation mechanism
+    customer_id: "CUST-A",      // <-- scopes the prediction to this tenant's rows
     vendor: "Telia Finland",
     amount: 890.50,
   },
@@ -207,9 +207,25 @@ After warming the top 5 customers (parallel, ~30s on startup), every cached endp
 
 Cold (non-precomputed) customers: ~15-25s for the first invoices/pending request, then cached. For the hosted demo every customer is precomputed at build time, so the browser-perceived latency is <50 ms regardless of tenant.
 
+## Scoping is not isolation
+
+The `customer_id` condition scopes each query to one tenant's rows: it is
+what makes the same vendor predict different accounts for different
+tenants. It does not keep tenants' data apart. All rows share one table,
+and a condition is evidence for the prediction, not a boundary. A query
+over a linked field, for example, has to constrain the linked table's
+tenant as well (`approver.customer_id`), or its candidates come from
+every tenant.
+
+So this layout fits a demo, or a product whose tenants may share
+statistics. Where customers' data must be kept apart, use a separate
+Aito database (or table) per customer. That is Aito's own guidance, and
+it costs nothing in query shape: the queries in this guide work the same
+with the `customer_id` condition dropped.
+
 ## Things this demo proves
 
-1. **Single-table multi-tenancy works at scale.** 128K rows in one `invoices` table, 255 tenants, where-clause isolation, no measurable slowdown across customer sizes (`_search` ~85 ms whether the customer has 16K or 125 invoices).
+1. **Single-table multi-tenancy works at scale.** 128K rows in one `invoices` table, 255 tenants, where-clause scoping, no measurable slowdown across customer sizes (`_search` ~85 ms whether the customer has 16K or 125 invoices).
 2. **No per-tenant training.** All 255 customers share the same Aito instance with no setup beyond inserting their data.
 3. **Cold-start is honest.** A customer with 125 invoices gets predictions with low confidence, not fake confidence.
 4. **Hybrid rules + ML is achievable in one query path.** Mined rules + `_predict` fallback in `predict_invoice()`, ~30 lines.
