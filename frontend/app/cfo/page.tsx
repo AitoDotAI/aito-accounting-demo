@@ -110,6 +110,8 @@ const MODE_BADGE: Record<Mode, string> = {
   act: "badge badge-green", propose: "badge badge-gold", person: "badge badge-red", quiet: "badge",
 };
 
+// Amounts and dates never wrap: "+€156 936,16" split over two lines on a phone.
+const MONO = { fontFamily: "'IBM Plex Mono', monospace", whiteSpace: "nowrap" as const };
 const KIND_STYLE = { fontSize: 10.5, color: "var(--text3)", fontStyle: "italic" as const };
 
 function signed(n: number | null) {
@@ -230,7 +232,7 @@ export default function CfoPage() {
             </div>
           </div>
           <div style={KIND_STYLE}>
-            Sums of the tenant&apos;s booked invoices. Revenue, margin and cash are not in this data.
+            Sums of the tenant&apos;s booked invoices. Revenue and cash are not in this data.
             {report?.pending && report.pending.invoices > 0 && (
               <> {report.pending.invoices} invoices ({fmtAmount(report.pending.amount)}) are waiting for coding and are not in spend yet.</>
             )}
@@ -269,14 +271,14 @@ export default function CfoPage() {
               {report?.forecast?.months.length ? (
                 <div style={{ overflowX: "auto" }}><table style={{ width: "100%", borderCollapse: "collapse" }}>
                   <thead><tr style={{ color: "var(--text3)", textAlign: "left" }}>
-                    <th>Month</th><th>Likely</th><th>Range (10th–90th percentile)</th>
+                    <th style={{ paddingRight: 16 }}>Month</th><th style={{ paddingRight: 16 }}>Likely</th><th>Range (10th–90th percentile)</th>
                   </tr></thead>
                   <tbody>
                     {report.forecast.months.map((f) => (
                       <tr key={f.month}>
-                        <td>{f.month}</td>
-                        <td style={{ fontFamily: "'IBM Plex Mono', monospace" }}>{fmtAmount(f.point)}</td>
-                        <td style={{ fontFamily: "'IBM Plex Mono', monospace", color: "var(--text2)" }}>
+                        <td style={{ whiteSpace: "nowrap", paddingRight: 16 }}>{f.month}</td>
+                        <td style={{ ...MONO, paddingRight: 16 }}>{fmtAmount(f.point)}</td>
+                        <td style={{ ...MONO, color: "var(--text2)" }}>
                           {fmtAmount(f.low)} – {fmtAmount(f.high)}
                         </td>
                       </tr>
@@ -291,9 +293,10 @@ export default function CfoPage() {
 
           {/* 3. Why it moved */}
           <div className="card">
-            <div className="card-header">
+            {/* Wraps on a phone: the title and four tabs do not fit on one line. */}
+            <div className="card-header" style={{ flexWrap: "wrap", gap: 8 }}>
               <span className="card-title">Why it moved since {s?.previous_month.month ?? "last month"}</span>
-              <span style={{ display: "flex", gap: 6 }}>
+              <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 {(Object.keys(FIELD_LABELS) as DriverField[]).map((f) => (
                   <button key={f} className={`btn ${f === field ? "btn-primary" : "btn-outline"}`}
                           onClick={() => { setField(f); setLines(null); setLinesError(null); }}>
@@ -304,9 +307,10 @@ export default function CfoPage() {
             </div>
             <div style={{ padding: "8px 16px", ...KIND_STYLE }}>
               Ranked by the euro change, a sum: all {FIELD_LABELS[field].toLowerCase()}s together add up to the
-              month&apos;s change. The{" "}
-              {drivers?.rows.filter((d) => d.key !== null).length ?? 0}{" "}
-              largest are shown, and any others are summed in one row.
+              month&apos;s change.{" "}
+              {drivers?.rows.some((d) => d.key === null)
+                ? `The ${drivers.rows.filter((d) => d.key !== null).length} largest are shown, and the others are summed in one row.`
+                : "All are shown."}{" "}
               &ldquo;Unusual&rdquo; is Aito <code>_relate</code>: how much more often this appears in this month
               than in the tenant&apos;s other months. It counts invoices, not euros.
             </div>
@@ -322,9 +326,9 @@ export default function CfoPage() {
                     <td style={{ padding: "6px 16px", color: d.key === null ? "var(--text3)" : undefined }}>
                       {driverLabel(field, d.key, d.others)}
                     </td>
-                    <td style={{ fontFamily: "'IBM Plex Mono', monospace" }}>{fmtAmount(d.previous_month)}</td>
-                    <td style={{ fontFamily: "'IBM Plex Mono', monospace" }}>{fmtAmount(d.this_month)}</td>
-                    <td style={{ fontFamily: "'IBM Plex Mono', monospace", color: d.change >= 0 ? "var(--red)" : "var(--green)" }}>
+                    <td style={MONO}>{fmtAmount(d.previous_month)}</td>
+                    <td style={MONO}>{fmtAmount(d.this_month)}</td>
+                    <td style={{ ...MONO, color: d.change >= 0 ? "var(--red)" : "var(--green)" }}>
                       {signed(d.change)}
                     </td>
                     <td style={{ color: "var(--text2)" }}>
@@ -398,10 +402,10 @@ export default function CfoPage() {
                     <tbody>
                       {lines.lines.map(({ line, flag, overridden, assistant }) => (
                         <tr key={line.invoice_id} style={{ borderTop: "1px solid var(--border2)" }}>
-                          <td style={{ padding: "6px 16px", fontFamily: "'IBM Plex Mono', monospace" }}>{line.invoice_id}</td>
-                          <td>{line.invoice_date}</td>
+                          <td style={{ ...MONO, padding: "6px 16px" }}>{line.invoice_id}</td>
+                          <td style={{ whiteSpace: "nowrap" }}>{line.invoice_date}</td>
                           <td>{line.vendor}</td>
-                          <td style={{ fontFamily: "'IBM Plex Mono', monospace" }}>{fmtAmount(line.amount)}</td>
+                          <td style={MONO}>{fmtAmount(line.amount)}</td>
                           <td>
                             {flag ? (
                               <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
