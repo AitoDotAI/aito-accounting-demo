@@ -76,3 +76,17 @@ in the PDF and were rejoined from the printed continuation line (1180,
 read from their printed lines. This version has no accounts for amounts owed by
 or to group companies (ADR 0037). Where the chart gives alternatives per
 legal form, the company-limited-by-shares variant is used.
+
+## `ecb_reference_rates.csv`
+
+European Central Bank, *Euro foreign exchange reference rates*, the full
+history file https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist.zip,
+retrieved 2026-12-23 (last row 2026-12-22).
+
+- Extract: SEK and CHF per 1 EUR, as published, for 2024-12-02 to
+  2026-02-27 (316 working days). Days without a rate (weekends, TARGET
+  holidays) are not in the file; `src/fx_rates.py` uses the last rate
+  published before them and says so.
+- The ECB publishes these rates "for information purposes only", so the
+  demo calls them reference rates, not transaction rates (ADR 0037).
+- Reuse: ECB statistics may be reused with the source acknowledged.
