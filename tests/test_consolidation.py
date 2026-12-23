@@ -307,3 +307,14 @@ def test_a_part_booked_after_the_month_end_is_a_timing_difference_for_the_rest()
     assert result["eliminated"] == 120.0
     assert [(d["reason"], d["seller_amount"], d["buyer_amount"], d["detail"]) for d in result["differences"]] == [
         ("timing", 300.0, 120.0, "the buyer booked the rest, 180.00, on 2025-04-02, after the month end")]
+
+
+def test_a_late_part_that_leaves_a_residual_is_an_amount_difference_naming_both():
+    # 120 now and 165 later make 285 of 300: the late part is timing, but
+    # 15 is still a real mismatch and must not hide behind "timing".
+    result = consolidate("2025-03", MEMBERS, [sale("IC-1", 300.0, "2025-03-10")],
+                         [purchase("IC-1", 120.0, "2025-03-12"), purchase("IC-1", 165.0, "2025-04-02")])
+
+    assert result["eliminated"] == 120.0
+    assert [(d["reason"], d["detail"]) for d in result["differences"]] == [
+        ("amount", "165.00 booked after the month end, on 2025-04-02; 15.00 still unexplained")]

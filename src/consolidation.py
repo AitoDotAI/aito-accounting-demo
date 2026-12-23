@@ -47,11 +47,19 @@ def consolidate(month: str, members: dict[str, dict], sales: list[dict], purchas
             eliminated += agreed
             later = [p for p in all_bought[reference]["parts"] if p["booked"][:7] > month]
             if seller_side["amount"] != buyer_side["amount"] and later:
-                rest = sum(p["amount"] for p in later)
+                rest = round(sum(p["amount"] for p in later), 2)
                 on = ", ".join(p["booked"] for p in later)
-                differences.append(_difference(seller_side, seller_side["amount"], buyer_side["amount"],
-                                               "timing", f"the buyer booked the rest, {rest:.2f}, on {on}, "
-                                                         f"after the month end"))
+                # Timing only when the late parts explain the whole gap; any
+                # residual is a real mismatch and must not hide behind "timing".
+                residual = round(seller_side["amount"] - buyer_side["amount"] - rest, 2)
+                if abs(residual) < 0.005:
+                    differences.append(_difference(seller_side, seller_side["amount"], buyer_side["amount"],
+                                                   "timing", f"the buyer booked the rest, {rest:.2f}, on {on}, "
+                                                             f"after the month end"))
+                else:
+                    differences.append(_difference(seller_side, seller_side["amount"], buyer_side["amount"],
+                                                   "amount", f"{rest:.2f} booked after the month end, on {on}; "
+                                                             f"{residual:.2f} still unexplained"))
             elif seller_side["amount"] != buyer_side["amount"]:
                 differences.append(_difference(seller_side, seller_side["amount"], buyer_side["amount"],
                                                "amount", "the two sides booked different amounts"))
