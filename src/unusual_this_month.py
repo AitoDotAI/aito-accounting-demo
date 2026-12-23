@@ -8,23 +8,20 @@ large in euros and ordinary here, and a new vendor's first invoice is the
 reverse. Both are worth seeing.
 """
 
-from src.spend_report import CAPEX_ACCOUNT, shift_month
+import aito_why
 
-# A lift from a handful of rows is noise: one new invoice in a month of five
-# would read as a dramatic driver. At 20, a single invoice is at most 5% of
-# the month. In the fixture 20% of tenant-months reach it (ADR 0033).
-MIN_INVOICES_FOR_LIFT = 20
+from src.spend_report import CAPEX_ACCOUNT
 
-# Every value of the field in the tenant's history, not Aito's default few:
-# a value left out would read "not unusual" without having been asked.
-RELATE_LIMIT = 1000
+# At 20 invoices a single one is at most 5% of the month; below it a lift is
+# noise. In the fixture 20% of tenant-months reach it (ADR 0033).
+MIN_INVOICES_FOR_LIFT = aito_why.MIN_ROWS
+RELATE_LIMIT = aito_why.RELATE_LIMIT
 
 
 def month_range(month: str) -> dict:
-    # `invoice_date` is a String "YYYY-MM-DD"; a $gte/$lt range on it selects
-    # exactly the month's rows (verified by probe-relate-month.yml), so the
-    # schema needs no separate period field.
-    return {"invoice_date": {"$gte": f"{month}-01", "$lt": f"{shift_month(month, 1)}-01"}}
+    # `invoice_date` is a String "YYYY-MM-DD"; the range is verified by
+    # probe-relate-month.yml.
+    return aito_why.month_range(month, "invoice_date")
 
 
 def unusual_this_month(client, customer_id: str, month: str, field: str,
@@ -49,17 +46,11 @@ def unusual_this_month(client, customer_id: str, month: str, field: str,
     # capex vendor in the month otherwise took the top lift (probe: the real
     # driver fell 9.2 -> 6.0). `$not` in the scope is verified on v2.
     scope = {"customer_id": customer_id, "routed": True, "gl_code": {"$not": CAPEX_ACCOUNT}}
+    # The app's own client sends it, on v1 or v2; on v2 its body is
+    # `aito_why.relate_query`'s (tests/test_aito_why_in_the_app.py).
     response = client.relate_features("invoices", scope, month_range(month), [field],
                                       limit=RELATE_LIMIT)
-    lifts = {}
-    for hit in response.get("hits", []):
-        value = hit["related"][field]
-        # v1 answers {"vendor": {"$has": "X"}}, v2 {"vendor": "X"}.
-        if isinstance(value, dict):
-            value = value["$has"]
-        lifts[value] = {
-            "lift": round(hit["lift"], 2),
-            "in_month": int(hit["fs"]["fOnCondition"]),
-            "invoices_in_month": int(hit["fs"]["fCondition"]),
-        }
+    lifts = {value: {"lift": lift["lift"], "in_month": lift["in_month"],
+                     "invoices_in_month": lift["rows_in_month"]}
+             for value, lift in aito_why.read_lifts(response, field).items()}
     return {"lifts": lifts, "too_few_invoices": False, "min_invoices": MIN_INVOICES_FOR_LIFT}

@@ -205,7 +205,7 @@ cmd_test() {
   # NixOS host it puts python3.11 site-packages ahead of this venv, and
   # pydantic_core then fails to import Sentinel from a 4.11
   # typing_extensions. Harmless anywhere PYTHONPATH is already empty.
-  env -u AITO_V2_ENV -u PYTHONPATH uv run pytest tests/ -v
+  env -u AITO_V2_ENV -u PYTHONPATH uv run pytest tests/ aito_why/tests/ -v
 }
 
 # ── Deployment ────────────────────────────────────────────────────
