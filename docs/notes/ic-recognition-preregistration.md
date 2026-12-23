@@ -1,5 +1,10 @@
 # Pre-registration: recognising intercompany lines across two charts (ADR 0037)
 
+**Status: FROZEN 23.12.2026** (Antti, confirmed in the build session). The
+bars, the power rules, the pooling assumption and the tenant-isolated
+descriptive arm stand as written below. Only dated amendments from the
+engine-free dry run may follow, before the judged run.
+
 **Registered:** 2026-12-23, before the code and before any run. Revised
 the same day, before freezing, to add the primary arms T and M (below). The bars
 in "Decision rules" are **proposed** here and **frozen by Antti**: until
