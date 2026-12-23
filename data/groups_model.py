@@ -68,6 +68,26 @@ ASSUMPTIONS = {
         "why": "how a clerk retypes the seller's text, as pre-registered for the matching probe "
                "(docs/notes/ic-matching-preregistration.md)"},
 }
+# Opt-in (`shared_services=True`), a draft for a fixture on which the
+# matching rule can be wrong: on the default one every line is unique, so
+# its first proposal is always right (docs/notes/ic-hybrid-fixture-result.md).
+SHARED_SERVICES = {
+    "recharges": {
+        "value": {"Toimitilat": "parent", "IT-tuki": "first subsidiary"}, "source": "assumption",
+        "why": "groups recharge shared services monthly: office rent from the parent, IT support "
+               "from one subsidiary that runs it for the others (the parent runs it for that one)"},
+    "flat_price_steps": {
+        "value": (500.0, 1000.0, 1500.0, 2000.0, 2500.0), "source": "assumption",
+        "why": "a recharge is a flat monthly price in round steps, fixed per seller, buyer and service, "
+               "so lines repeat month after month and two services can cost a buyer the same sum"},
+    "month_left_out": {
+        "value": 0.5, "source": "assumption",
+        "why": "a clerk booking a recurring flat charge often types only the service, not the month"},
+    "catch_up_share": {
+        "value": 0.15, "source": "assumption",
+        "why": "a recurring charge left unapproved for a month is booked on the day the next month's is, "
+               "so two lines of the same price share one booking date"},
+}
 MONTH_FI = ["tammikuu", "helmikuu", "maaliskuu", "huhtikuu", "toukokuu", "kesäkuu", "heinäkuu",
             "elokuu", "syyskuu", "lokakuu", "marraskuu", "joulukuu"]
 MONTH_EN = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
@@ -107,12 +127,15 @@ def form_groups(customers: list[dict], spend: dict[str, float],
 def intercompany_pairs(group: dict, revenue: dict[str, dict[str, float]],
                        industries: dict[str, str] | None = None,
                        materials: dict[str, dict[str, float]] | None = None,
-                       names: dict[str, str] | None = None) -> tuple[list[dict], list[dict]]:
+                       names: dict[str, str] | None = None,
+                       shared_services: bool = False) -> tuple[list[dict], list[dict]]:
     """The group's intercompany sales and the partner purchases, one pair per line.
 
     `revenue` and `materials` are by member and month; `industries` maps a
     member to its 13vx row (ADR 0034), used to find manufacturing and trading
-    members for intra-group goods.
+    members for intra-group goods. `shared_services` adds the monthly
+    recharges in SHARED_SERVICES after the other lines, leaving those as
+    they were.
     """
     sales, purchases = [], []
     names = names or {}
@@ -133,7 +156,26 @@ def intercompany_pairs(group: dict, revenue: dict[str, dict[str, float]],
             for month, bought in sorted(materials.get(trader, {}).items()):
                 goods = bought * ASSUMPTIONS["goods_share_of_trader_materials"]["value"]
                 _pair(sales, purchases, group, "goods", maker, trader, month, goods, names)
+    if shared_services:
+        _recharges(sales, purchases, group, revenue, names)
     return sales, purchases
+
+
+def _recharges(sales, purchases, group, revenue, names) -> None:
+    parent = group["parent"]
+    subsidiaries = [m for m in group["members"] if m != parent]
+    for sub in subsidiaries:
+        it_provider = parent if sub == subsidiaries[0] else subsidiaries[0]
+        for kind, seller in (("Toimitilat", parent), ("IT-tuki", it_provider)):
+            price = rng_for(group["group_id"], kind, seller, sub).choice(
+                SHARED_SERVICES["flat_price_steps"]["value"])
+            first = len(purchases)
+            for month in sorted(revenue.get(sub, {})):
+                _pair(sales, purchases, group, kind, seller, sub, month, price, names)
+            series = purchases[first:]
+            for line, next_line in zip(series, series[1:]):
+                if rng_for(line["purchase_id"], "catch-up").random() < SHARED_SERVICES["catch_up_share"]["value"]:
+                    line["booked"] = next_line["booked"]
 
 
 def _pair(sales, purchases, group, kind, seller, buyer, month, amount, names) -> None:
@@ -146,8 +188,10 @@ def _pair(sales, purchases, group, kind, seller, buyer, month, amount, names) ->
     if rng.random() < ASSUMPTIONS["amount_mismatch_share"]["value"]:
         buyer_amount = amount * rng.uniform(0.9, 0.98)
     order = str(rng.randint(10000, 99999))
-    seller_text = (f"Konsernipalvelut {month[5:]}/{month[:4]}" if kind == "fee"
-                   else f"Tavaraerä, tilaus {order}")
+    seller_text = {"fee": f"Konsernipalvelut {month[5:]}/{month[:4]}",
+                   "goods": f"Tavaraerä, tilaus {order}",
+                   "Toimitilat": f"Toimitilavuokra {month[5:]}/{month[:4]}",
+                   "IT-tuki": f"IT-tukipalvelut {month[5:]}/{month[:4]}"}[kind]
     unreferenced = rng.random() < ASSUMPTIONS["unreferenced_share"]["value"]
     sales.append({"ic_reference": reference, "group_id": group["group_id"], "kind": kind,
                   "seller": seller, "buyer": buyer,
@@ -169,6 +213,11 @@ def _clerk_text(rng, kind, seller_name, month, order) -> str:
     if kind == "fee":
         body = rng.choice([f"KONS.PALV {mm}/{yy}", f"mgmt fee {MONTH_EN[mm - 1]}",
                            f"konsernipalvelumaksu {MONTH_FI[mm - 1]}", f"konsernipalvelut {mm:02d}/{yy}"])
+    elif kind in ("Toimitilat", "IT-tuki"):
+        service = rng.choice({"Toimitilat": ["vuokra", "toimitilavuokra", "office rent"],
+                              "IT-tuki": ["IT-tuki", "it support", "tukipalvelut"]}[kind])
+        when = rng.choice([f"{mm}/{yy}", MONTH_FI[mm - 1], MONTH_EN[mm - 1]])
+        body = service if rng.random() < SHARED_SERVICES["month_left_out"]["value"] else f"{service} {when}"
     else:
         r = rng.random()
         ref = order if r < a["order_whole"] else (order[:3] if r < a["order_whole"] + a["order_truncated"] else "")
