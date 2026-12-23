@@ -93,3 +93,31 @@ test("a flagged line's ? opens its $why", async () => {
     await page.getByText("Why GL 4600?").waitFor({ timeout: 5000 });
   });
 });
+
+test("at 390 px the lines stack, with no sideways scroll and the badge inside the card", async () => {
+  await withLines(390, async (page) => {
+    const scroll = await linesCard(page).locator("table").evaluate((t) => {
+      const box = t.parentElement as HTMLElement;
+      return { scroll: box.scrollWidth, client: box.clientWidth };
+    });
+    assert.ok(scroll.scroll <= scroll.client, `the table scrolls sideways: ${scroll.scroll} > ${scroll.client}`);
+    const card = await linesCard(page).boundingBox();
+    const badge = await linesCard(page).locator("tbody").getByText("Would fix on its own").boundingBox();
+    assert.ok(card && badge, "card or badge not rendered");
+    assert.ok(badge.x + badge.width <= card.x + card.width, `badge ends at ${badge.x + badge.width}, card at ${card.x + card.width}`);
+    // Each value keeps its label when the header row is gone.
+    await linesCard(page).locator("tbody").getByText("Check", { exact: true }).first().waitFor({ timeout: 2000 });
+  });
+});
+
+test("above 640 px the per-value labels are not rendered, so a screen reader reads each row once", async () => {
+  // display:none also leaves them out of the accessibility tree; on a phone
+  // they are shown, and are then the only labels, the header row being hidden.
+  await withLines(1440, async (page) => {
+    const labels = linesCard(page).locator("tbody .stack-label");
+    assert.ok(await labels.count() > 0, "no labels rendered at all");
+    for (const label of await labels.all()) assert.equal(await label.isVisible(), false);
+    const tree = await linesCard(page).locator("tbody").ariaSnapshot();
+    assert.ok(!/\bInvoice\b/.test(tree), `labels in the accessibility tree: ${tree}`);
+  });
+});
