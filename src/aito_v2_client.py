@@ -21,6 +21,7 @@ once. The v1 client stays untouched so the live v1 demo keeps working.
 Aito v2 API docs: https://aito.ai/docs/api/v2/
 """
 
+import logging
 from typing import Any
 
 import httpx
@@ -32,6 +33,8 @@ from src.aito_client import (
     aito_call_log,
 )
 from src.schema_write_guard import refuse_prod_schema_write
+
+log = logging.getLogger(__name__)
 
 
 class AitoV2Error(AitoError):
@@ -178,7 +181,9 @@ class AitoV2Client:
                     status_code=response.status_code,
                     body=response.text,
                 )
-            return response.json()
+            answer = response.json()
+            _log_warnings(method, path, json, answer)
+            return answer
 
     # --- Environments --------------------------------------------------
 
@@ -466,3 +471,19 @@ class AitoV2Client:
                 "limit": limit,
             }
         )
+
+
+def _log_warnings(method: str, path: str, body: Any, answer: Any) -> None:
+    """Log the non-fatal `warnings` a v2 answer carries.
+
+    A `where` on a field no row has answers 200 with a `where.unknown_field`
+    warning (a strict table refuses it with 400 instead). Logging it means a
+    renamed field shows up in our own logs, not just as an emptier answer.
+    The answer itself is returned unchanged.
+    """
+    if not isinstance(answer, dict):
+        return
+    for warning in answer.get("warnings") or []:
+        table = body.get("from") if isinstance(body, dict) else None
+        log.warning("Aito v2 warning on %s %s (from %s): %s field=%s: %s", method, path, table,
+                    warning.get("code"), warning.get("field"), warning.get("message"))
