@@ -233,14 +233,14 @@ export default function CfoPage() {
               </div>
               {margin.available ? (
                 <>
-                  <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginTop: 4 }}
-                       title={(margin.months ?? []).map((m) => `${m.month}: ${m.margin_pct === null ? "no sales" : `${m.margin_pct}%`}`).join("\n")}>
+                  <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginTop: 4, flexWrap: "wrap" }}>
                     <span style={{ fontSize: 22, fontWeight: 600, fontFamily: "'IBM Plex Mono', monospace" }}>{margin.rolling_3m_pct}%</span>
                     <span style={{ fontSize: 12, color: "var(--text2)" }}>
-                      months range {margin.range_low_pct}% – {margin.range_high_pct}%
+                      months range {margin.range_low_pct}% – {margin.range_high_pct}%:{" "}
+                      {(margin.months ?? []).map((m) => `${m.month} ${m.margin_pct === null ? "no sales" : `${m.margin_pct}%`}`).join(" · ")}
                     </span>
                   </div>
-                  <div style={KIND_STYLE}>{margin.basis}. Hover for each month.</div>
+                  <div style={KIND_STYLE}>{margin.basis}.</div>
                 </>
               ) : (
                 <div style={{ ...KIND_STYLE, marginTop: 4 }}>Not shown: {margin.reason}.</div>

@@ -15,6 +15,7 @@ invoices are left out of the month's costs.
 from collections import defaultdict
 
 from src.account_groups import ACCOUNT_GROUP
+from src import public_demo
 from src.aito_client import AitoError
 from src.spend_report import CAPEX_ACCOUNT, shift_month
 
@@ -33,34 +34,47 @@ def _read(client, table: str, customer_id: str) -> list[dict]:
 
 
 def margin_card(client, customer_id: str, month: str) -> dict:
+    window = [shift_month(month, -2), shift_month(month, -1), month]
     try:
         sales = _read(client, "sales_invoices", customer_id)
         payroll = _read(client, "payroll", customer_id)
         inventory = _read(client, "inventory", customer_id)
+        purchases = _read(client, "invoices", customer_id)
     except AitoError as exc:
-        if exc.status_code in (400, 404):
+        # 404 only: a 400 can also be a bad query (a renamed field), which
+        # must not read as "not loaded".
+        if exc.status_code == 404:
             return {"available": False, "reason": NEEDS_STEP2}
-        return {"available": False, "reason": f"could not read the books: {exc}"}
+        return {"available": False, "reason": "could not read the books: " + public_demo.error_text(exc)}
     if not sales:
         return {"available": False, "reason": NEEDS_STEP2}
-    purchases = _read(client, "invoices", customer_id)
 
     revenue, costs = defaultdict(float), defaultdict(float)
+    present = {"sales": set(), "payroll": set(), "inventory": set(), "purchases": set()}
     for s in sales:
         revenue[s["invoice_date"][:7]] += float(s["amount"])
+        present["sales"].add(s["invoice_date"][:7])
     for p in payroll:
         costs[p["date"][:7]] += float(p["amount"])
+        present["payroll"].add(p["date"][:7])
     for r in inventory:
         costs[r["month"]] += float(r["materials_expensed"])
+        present["inventory"].add(r["month"])
     for inv in purchases:
+        present["purchases"].add(inv["invoice_date"][:7])
         if inv.get("routed", True) and inv["gl_code"] != CAPEX_ACCOUNT and inv["gl_code"] not in MATERIALS:
             costs[inv["invoice_date"][:7]] += float(inv["amount"])
 
-    window = [shift_month(month, -2), shift_month(month, -1), month]
-    months = []
+    # A missing table for a month would count its costs as zero and show an
+    # inflated, plausible margin: every part of the books must be there.
     for m in window:
-        margin = None if revenue[m] <= 0 else round(100 * (revenue[m] - costs[m]) / revenue[m], 1)
-        months.append({"month": m, "revenue": round(revenue[m], 2), "costs": round(costs[m], 2), "margin_pct": margin})
+        missing = [part for part, months in present.items() if m not in months]
+        if missing:
+            return {"available": False, "reason": f"books incomplete for {m}: no {', '.join(missing)}"}
+
+    months = [{"month": m, "revenue": round(revenue[m], 2), "costs": round(costs[m], 2),
+               "margin_pct": None if revenue[m] <= 0 else round(100 * (revenue[m] - costs[m]) / revenue[m], 1)}
+              for m in window]
     total_revenue = sum(revenue[m] for m in window)
     if total_revenue <= 0:
         return {"available": False, "reason": f"no sales in the three months to {month}"}
@@ -68,5 +82,5 @@ def margin_card(client, customer_id: str, month: str) -> dict:
     monthly = [m["margin_pct"] for m in months if m["margin_pct"] is not None]
     return {"available": True, "month": month, "rolling_3m_pct": rolling,
             "range_low_pct": min(monthly), "range_high_pct": max(monthly), "months": months,
-            "basis": "rolling 3 months; materials as used (ADR 0035); generated sales calibrated to "
-                     "Statistics Finland's industry figures (ADR 0034)"}
+            "basis": "rolling 3 months; materials as used (ADR 0035); invoices not yet coded are left out; "
+                     "generated sales calibrated to Statistics Finland's industry figures (ADR 0034)"}

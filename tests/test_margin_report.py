@@ -13,12 +13,15 @@ TENANT = "CUST-9500"
 class Books:
     """Search answers for the step-2 tables and the purchase invoices."""
 
-    def __init__(self, tables=None, missing=False):
-        self.tables, self.missing = tables or {}, missing
+    def __init__(self, tables=None, missing=False, fail=None):
+        # `fail` is (table, status): that read raises, as Aito would.
+        self.tables, self.missing, self.fail = tables or {}, missing, fail
 
     def search(self, table, where, limit=10):
         if self.missing and table != "invoices":
             raise AitoError(f"table {table} not found", 404)
+        if self.fail and self.fail[0] == table:
+            raise AitoError(f"Aito v2 returned {self.fail[1]} for POST /_query: internal detail", self.fail[1])
         rows = [r for r in self.tables.get(table, []) if all(r.get(k) == v for k, v in where.items())]
         return {"hits": rows, "total": len(rows)}
 
@@ -101,3 +104,62 @@ def test_the_endpoint_refuses_a_month_that_is_not_yyyy_mm(monkeypatch):
     response = TestClient(app_module.app).get("/api/cfo/margin", params={"customer_id": TENANT, "month": "March"})
 
     assert response.status_code == 400
+
+
+def without(tables, table, month):
+    return {**tables, table: [r for r in tables[table]
+                              if (r.get("invoice_date") or r.get("date") or r.get("month"))[:7] != month]}
+
+
+def test_complete_books_give_a_number():
+    assert margin_card(Books(THREE_MONTHS), TENANT, "2026-03")["available"] is True
+
+
+def test_a_month_missing_payroll_shows_no_number_rather_than_an_inflated_margin():
+    card = margin_card(Books(without(THREE_MONTHS, "payroll", "2026-02")), TENANT, "2026-03")
+
+    assert card == {"available": False, "reason": "books incomplete for 2026-02: no payroll"}
+
+
+def test_a_month_missing_stock_shows_no_number():
+    card = margin_card(Books(without(THREE_MONTHS, "inventory", "2026-03")), TENANT, "2026-03")
+
+    assert card == {"available": False, "reason": "books incomplete for 2026-03: no inventory"}
+
+
+def test_a_month_without_sales_rows_does_not_subtract_its_costs_from_other_months():
+    card = margin_card(Books(without(THREE_MONTHS, "sales_invoices", "2026-01")), TENANT, "2026-03")
+
+    assert card == {"available": False, "reason": "books incomplete for 2026-01: no sales"}
+
+
+def test_a_bad_query_is_not_mistaken_for_missing_books():
+    # Aito answers 400 to a query naming a field that does not exist.
+    card = margin_card(Books(THREE_MONTHS, fail=("payroll", 400)), TENANT, "2026-03")
+
+    assert card["available"] is False and card["reason"].startswith("could not read the books")
+    assert card["reason"] != NEEDS_STEP2
+
+
+def test_a_server_failure_says_so(monkeypatch):
+    card = margin_card(Books(THREE_MONTHS, fail=("sales_invoices", 503)), TENANT, "2026-03")
+
+    assert card["available"] is False and "503" in card["reason"]
+
+
+def test_a_server_failure_in_public_mode_withholds_the_detail(monkeypatch):
+    monkeypatch.setattr("src.public_demo.ENABLED", True)
+
+    card = margin_card(Books(THREE_MONTHS, fail=("sales_invoices", 503)), TENANT, "2026-03")
+
+    assert card == {"available": False, "reason": "could not read the books: Aito request failed"}
+
+
+def test_a_failed_purchase_read_is_reported_not_raised():
+    card = margin_card(Books(THREE_MONTHS, fail=("invoices", 503)), TENANT, "2026-03")
+
+    assert card["available"] is False and card["reason"].startswith("could not read the books")
+
+
+def test_the_basis_says_uncoded_invoices_are_left_out():
+    assert "not yet coded are left out" in margin_card(Books(THREE_MONTHS), TENANT, "2026-03")["basis"]
