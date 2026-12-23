@@ -239,9 +239,19 @@ Click **Spend: why it moved** under *CFO office* (ADR 0033).
 
 - Pick **CUST-0001** (Ilmarinen Financial Oy Ab) and the month
   **2025-12**. Spend is up about 21% (+€360k) on 271 booked invoices.
+  Pick the month first: the page opens on the tenant's latest month,
+  where, in the fixture, most invoices are still waiting for coding
+  (the line under the cards says how many), so its spend is partial.
   Read the cards top down. Each says what kind of answer it is: the
   number is a sum, and the range is arithmetic from the tenant's own
   history. Neither is presented as an Aito prediction.
+- **Margin, rolling 3 months** shows no number yet. It says it needs
+  the step-2 books (sales, payroll, stock; ADR 0034), because a margin
+  from costs alone would be invented. Say so and move on.
+- **Account group** (the first tab) splits the change into materials
+  and goods, external services and other operating costs. It is a sum
+  only: the group is derived from the account, not stored in Aito, so it
+  carries no lift and points to the Account tab.
 - **Why it moved:** the euro column ranks the drivers. The *Unusual
   this month* column is Aito `_relate`, scoped to this tenant's booked
   invoices: how much more often a vendor appears this month than in the
@@ -258,8 +268,8 @@ Click **Spend: why it moved** under *CFO office* (ADR 0033).
   invoices a month a lift is noise, and the page says so instead of
   inventing a driver.
 
-Not in this view yet: revenue, margin, cash, budget and consolidation.
-The data has no sales side; that is step 2 of ADR 0033.
+Not in this view yet: revenue, cash, budget and consolidation. The
+margin card is in place but waits for the step-2 books (ADR 0034).
 
 ## Common questions
 
