@@ -239,9 +239,9 @@ Click **Spend: why it moved** under *CFO office* (ADR 0033).
 
 - Pick **CUST-0001** (Ilmarinen Financial Oy Ab) and the month
   **2025-12**. Spend is up about 21% (+€360k) on 271 booked invoices.
-  Pick the month first: the page opens on the tenant's latest month,
-  where, in the fixture, most invoices are still waiting for coding
-  (the line under the cards says how many), so its spend is partial.
+  The page opens on the latest month with at least 90% of its invoices
+  coded (2026-02 in the fixture) and says so under the cards. Later
+  months are mostly still waiting for coding, so their spend is partial.
   Read the cards top down. Each says what kind of answer it is: the
   number is a sum, and the range is arithmetic from the tenant's own
   history. Neither is presented as an Aito prediction.

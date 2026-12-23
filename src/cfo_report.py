@@ -6,6 +6,8 @@ step's `kind` tells the page what sort of answer it is showing, so a sum is
 never dressed as a prediction.
 """
 
+from collections import Counter
+
 from src.account_groups import account_group_of
 from src.anomaly_service import scan_invoice
 from src.assistant_modes import GL_AUTOFILL, assistant_mode, assistant_summary
@@ -36,6 +38,8 @@ NOT_AN_AITO_COLUMN = {"account_group": "by account: see the Account tab"}
 TOP_DRIVERS = 8
 # More than the largest tenant holds (16,000 in the fixture).
 MAX_TENANT_INVOICES = 50000
+# The share of a month's invoices that must be coded for the page to open on it.
+CODED_SHARE = 0.9
 
 KINDS = {"spend": "sum", "forecast": "arithmetic", "drivers": "sum",
          "unusual": "aito_relate", "lines": "aito_predict"}
@@ -88,7 +92,9 @@ def build_report(client, customer_id: str, month: str | None = None,
     available = list(months)
     if not available:
         return {"customer_id": customer_id, "month": None, "months_available": [], "kinds": KINDS}
-    month = month or available[-1]
+    basis = None
+    if month is None:
+        month, basis = default_month(everything, available)
     if month not in months:
         raise ValueError(f"{customer_id} has no invoices in {month}; "
                          f"months with invoices run {available[0]}..{available[-1]}")
@@ -114,6 +120,8 @@ def build_report(client, customer_id: str, month: str | None = None,
     return {
         "customer_id": customer_id,
         "month": month,
+        # Why this month was opened when none was asked for; None when one was.
+        "default_month_basis": basis,
         "months_available": available,
         "kinds": KINDS,
         "spend": comparison,
@@ -125,6 +133,23 @@ def build_report(client, customer_id: str, month: str | None = None,
         "pending": {"invoices": len(pending),
                     "amount": round(sum(float(inv["amount"]) for inv in pending), 2)},
     }
+
+
+def default_month(everything: list[dict], available: list[str]) -> tuple[str, str]:
+    """The month the page opens on, and why: the latest month with at least
+    CODED_SHARE of its invoices coded (Antti, 23.12.2026).
+
+    A month still waiting for coding has partial spend, so opening on it
+    would lead with a wrong number. Any month can still be picked.
+    """
+    coded, waiting = Counter(), Counter()
+    for inv in everything:
+        (coded if inv.get("routed", True) else waiting)[month_of(inv)] += 1
+    bar = f"{CODED_SHARE:.0%}"
+    for month in reversed(available):
+        if coded[month] / (coded[month] + waiting[month]) >= CODED_SHARE:
+            return month, f"the latest month with at least {bar} of its invoices coded"
+    return available[-1], f"the latest month: no month has {bar} of its invoices coded"
 
 
 def shown_drivers(drivers: list[dict]) -> list[dict]:
