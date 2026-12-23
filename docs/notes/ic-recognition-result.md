@@ -1,5 +1,7 @@
 # Result: intercompany type, matching and recognition across two charts
 
+**Internal, synthetic data only. Any figure used outside the repo (deck, mail, page) needs Antti's OK.**
+
 **Run:** GitHub Actions 51270021764, 2026-12-23. This is the one judged run of
 `ic-recognition-preregistration.md` (FROZEN 23.12.2026), on its dry-run
 amendment. It ran on the public images v2.12.0 and v2.13.3. The data is
