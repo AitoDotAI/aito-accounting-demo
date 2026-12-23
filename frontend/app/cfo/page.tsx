@@ -115,6 +115,8 @@ const MODE_BADGE: Record<Mode, string> = {
 
 // Amounts and dates never wrap: "+€156 936,16" split over two lines on a phone.
 const MONO = { fontFamily: "'IBM Plex Mono', monospace", whiteSpace: "nowrap" as const };
+// Room between the columns of the lines table.
+const CELL = { padding: "6px 12px 6px 0", verticalAlign: "middle" as const };
 const KIND_STYLE = { fontSize: 10.5, color: "var(--text3)", fontStyle: "italic" as const };
 
 function signed(n: number | null) {
@@ -193,6 +195,8 @@ export default function CfoPage() {
 
   const s = report?.spend;
   const drivers = report?.drivers?.[field];
+  // The lines behind a vendor are all that vendor's: a vendor column would repeat it.
+  const showVendor = lines?.field !== "vendor";
 
   return (
     <>
@@ -403,17 +407,23 @@ export default function CfoPage() {
                     </div>
                   </div>
                   <div style={{ overflowX: "auto" }}><table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
+                    <thead><tr style={{ color: "var(--text3)", textAlign: "left", background: "var(--surface2)" }}>
+                      <th style={{ padding: "6px 16px" }}>Invoice</th><th style={CELL}>Date</th>
+                      {showVendor && <th style={CELL}>Vendor</th>}
+                      <th style={CELL}>Amount</th><th style={CELL}>Check</th><th style={CELL}>Assistant</th>
+                    </tr></thead>
                     <tbody>
                       {lines.lines.map(({ line, flag, overridden, assistant }) => (
                         <tr key={line.invoice_id} style={{ borderTop: "1px solid var(--border2)" }}>
                           <td style={{ ...MONO, padding: "6px 16px" }}>{line.invoice_id}</td>
-                          <td style={{ whiteSpace: "nowrap" }}>{line.invoice_date}</td>
-                          <td>{line.vendor}</td>
-                          <td style={MONO}>{fmtAmount(line.amount)}</td>
-                          <td>
+                          <td style={{ ...CELL, whiteSpace: "nowrap" }}>{line.invoice_date}</td>
+                          {showVendor && <td style={{ ...CELL, whiteSpace: "nowrap" }}>{line.vendor}</td>}
+                          <td style={{ ...MONO, ...CELL }}>{fmtAmount(line.amount)}</td>
+                          <td style={CELL}>
                             {flag ? (
                               <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                                <span className="badge badge-amber">{flag.title}</span>
+                                {/* Wraps: the full title pushed the assistant column off the card. */}
+                                <span className="badge badge-amber" style={{ whiteSpace: "normal", lineHeight: 1.35 }}>{flag.title}</span>
                                 {overridden
                                   ? <span style={KIND_STYLE}>corrected by a person; no explanation shown</span>
                                   : flag.why_value && (
@@ -422,7 +432,7 @@ export default function CfoPage() {
                               </span>
                             ) : <span style={{ color: "var(--text3)" }}>fits the pattern</span>}
                           </td>
-                          <td>
+                          <td style={{ ...CELL, paddingRight: 16 }}>
                             {assistant && (
                               <span className={MODE_BADGE[assistant.mode]} title={assistant.because} style={{ whiteSpace: "nowrap" }}>
                                 {MODE_LABELS[assistant.mode]}
