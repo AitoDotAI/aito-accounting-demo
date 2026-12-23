@@ -51,8 +51,10 @@ const PANEL: AitoPanelConfig = {
   ],
 };
 
-type DriverField = "gl_code" | "vendor" | "cost_centre";
-const FIELD_LABELS: Record<DriverField, string> = { gl_code: "Account", vendor: "Vendor", cost_centre: "Cost centre" };
+type DriverField = "account_group" | "gl_code" | "vendor" | "cost_centre";
+const FIELD_LABELS: Record<DriverField, string> = {
+  account_group: "Account group", gl_code: "Account", vendor: "Vendor", cost_centre: "Cost centre",
+};
 
 interface Unusual { lift: number; in_month: number; invoices_in_month: number }
 /** `key` is null on the "all others" row, which carries the drivers beyond the largest. */

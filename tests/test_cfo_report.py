@@ -192,3 +192,25 @@ def test_each_line_says_what_an_assistant_would_do_and_the_month_sums_it(monkeyp
     assert result["assistant_summary"]["person"]["lines"] == 7
     assert result["assistant_summary"]["act"]["lines"] == 1
     assert result["assistant_bars"] == {"gl_autofill": 0.85, "review": 0.50}
+
+
+def test_the_change_splits_by_account_group_too_and_adds_up():
+    report = build_report(FakeClient(history()), TENANT, "2026-03")
+
+    groups = report["drivers"]["account_group"]
+    assert {r["key"] for r in groups["rows"]} <= {"Materials and goods", "External services", "Other operating costs"}
+    assert round(sum(r["change"] for r in groups["rows"]), 2) == report["spend"]["previous_month"]["change"]
+
+
+def test_account_groups_carry_no_lift_and_say_where_it_is():
+    report = build_report(FakeClient(history()), TENANT, "2026-03")
+
+    assert report["drivers"]["account_group"]["lift_unavailable"] == "by account: see the Account tab"
+
+
+def test_the_lines_behind_an_account_group_can_be_opened(monkeypatch):
+    monkeypatch.setattr("src.cfo_report.scan_invoice", lambda client, inv: None)
+
+    result = driver_lines(FakeClient(history()), TENANT, "2026-03", "account_group", "External services")
+
+    assert result["lines"] and all(x["line"]["gl_code"] in ("4600", "5400") for x in result["lines"])
