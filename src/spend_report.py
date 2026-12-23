@@ -9,6 +9,8 @@ unusual about a month, and the `$why` on the lines) lives elsewhere.
 
 from collections import defaultdict
 
+from aito_why import cents, shift_month, split_change
+
 # Capitalised equipment and software: a balance-sheet account, not spend.
 CAPEX_ACCOUNT = "1600"
 
@@ -19,18 +21,6 @@ TREND_MONTHS = 3
 
 def month_of(invoice: dict) -> str:
     return invoice["invoice_date"][:7]
-
-
-def shift_month(month: str, delta: int) -> str:
-    year, number = int(month[:4]), int(month[5:7])
-    index = year * 12 + (number - 1) + delta
-    return f"{index // 12}-{index % 12 + 1:02d}"
-
-
-def cents(amount) -> int:
-    # Sums are kept in whole cents, so a split by driver adds up to the
-    # month's total exactly rather than to within a rounding error.
-    return int(round(float(amount) * 100))
 
 
 def field_of(invoice: dict, field: str):
@@ -89,27 +79,10 @@ def spend_drivers(invoices: list[dict], month: str, by: str) -> list[dict]:
 
     The changes add up to the month's total change, and are ranked by their
     size in euros: this is the column that ranks the drivers (ADR 0033).
+    The split itself is `aito_why.split_change`; capex is not spend.
     """
-    previous = shift_month(month, -1)
-    this_month: dict[str, int] = defaultdict(int)
-    last_month: dict[str, int] = defaultdict(int)
-    for invoice in invoices:
-        if field_of(invoice, "gl_code") == CAPEX_ACCOUNT:
-            continue
-        invoice_month = month_of(invoice)
-        if invoice_month == month:
-            this_month[field_of(invoice, by)] += cents(invoice["amount"])
-        elif invoice_month == previous:
-            last_month[field_of(invoice, by)] += cents(invoice["amount"])
-    keys = set(this_month) | set(last_month)
-    drivers = [{
-        "key": key,
-        "this_month": this_month[key] / 100,
-        "previous_month": last_month[key] / 100,
-        "change": (this_month[key] - last_month[key]) / 100,
-    } for key in keys]
-    drivers.sort(key=lambda d: (-abs(d["change"]), d["key"]))
-    return drivers
+    spend = [invoice for invoice in invoices if field_of(invoice, "gl_code") != CAPEX_ACCOUNT]
+    return split_change(spend, month, by, month_of=month_of, value_of=field_of)
 
 
 def _seasonal_naive(months: dict[str, dict], target: str, last: str) -> float | None:

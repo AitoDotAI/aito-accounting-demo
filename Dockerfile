@@ -29,6 +29,8 @@ WORKDIR /app
 
 # Install Python deps first for layer cache
 COPY pyproject.toml uv.lock ./
+# The app's own "why it moved" package, installed from its path (aito_why/).
+COPY aito_why ./aito_why
 RUN uv sync --frozen --no-dev
 
 # App source + fixtures + precomputed predictions
