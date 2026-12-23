@@ -9,6 +9,7 @@ explanations so the UI can show dropdowns and factor breakdowns.
 from concurrent.futures import ThreadPoolExecutor
 
 from src.aito_client import AitoClient, AitoError, aito_call_log
+from src.aito_failures import in_this_context
 from src.amount_band import amount_band
 from src.employee_directory import resolve, tenant_employee_names
 from src.invoice_service import GL_LABELS, _extract_alternatives, _extract_why_factors
@@ -251,7 +252,8 @@ def predict_fields(client: AitoClient, where: dict) -> dict:
         # Cap workers so we don't open more sockets than needed.
         # 7 fields max, 7 threads is fine.
         with ThreadPoolExecutor(max_workers=min(8, len(fields_to_predict))) as pool:
-            fields = list(pool.map(predict_one, fields_to_predict))
+            # The failure record (src/aito_failures.py) needs the request's context too.
+            fields = list(pool.map(in_this_context(predict_one), fields_to_predict))
 
     # Original semantics: avg over all fields whose top hit passed the
     # 0.10 noise floor (predicted or not). predicted_count tracks only

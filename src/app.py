@@ -1661,17 +1661,17 @@ def formfill_templates(customer_id: str = Query(...), limit: int = 6):
     vendors = Counter(h["vendor"] for h in sample.get("hits", []) if h.get("vendor"))
     top = [v for v, _ in vendors.most_common(limit * 2)]
 
-    templates = []
-    for vendor in top:
-        t = predict_template(v2_client, customer_id, vendor)
-        if t:
-            templates.append(t)
-        if len(templates) >= limit:
-            break
+    def templates_page():
+        templates = []
+        for vendor in top:
+            t = predict_template(v2_client, customer_id, vendor)
+            if t:
+                templates.append(t)
+            if len(templates) >= limit:
+                break
+        return {"templates": templates}
 
-    result = {"templates": templates}
-    cache.set(cache_key, result, ttl=_ttl(600))
-    return result
+    return _store_unless_aito_failed(cache_key, templates_page, ttl=_ttl(600))
 
 
 @app.post("/api/formfill/predict")
@@ -1702,8 +1702,7 @@ def formfill_predict(body: dict):
     cached = cache.get(cache_key)
     if cached:
         return cached
-    result = predict_fields(v2_client, where)
-    cache.set(cache_key, result, ttl=_ttl(300))
+    result = _store_unless_aito_failed(cache_key, lambda: predict_fields(v2_client, where), ttl=_ttl(300))
     return result
 
 

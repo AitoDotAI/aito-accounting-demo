@@ -217,3 +217,35 @@ def test_overlapping_requests_keep_their_own_failures(down, monkeypatch):
     assert responses == {TENANT: 200, tenant_b: 200}
     assert cache.get(app_module.page_cache_key("help_stats", TENANT)) is None
     assert cache.get(app_module.page_cache_key("help_stats", tenant_b)) is not None
+
+
+# ── Form Fill (demo step 3) ─────────────────────────────────────────
+
+class VendorSearchesDown(PredictionsDown):
+    """The tenant's sample loads; each vendor's history search fails."""
+
+    def _send(self, method, path, json=None, timeout=None):
+        if "vendor" in ((json or {}).get("where") or {}):
+            raise AitoError(f"Aito returned 503 for {method} {path}")
+        return super()._send(method, path, json=json, timeout=timeout)
+
+
+def test_form_fill_templates_are_not_stored_when_their_searches_failed(down, monkeypatch):
+    monkeypatch.setattr(app_module, "v2_client", VendorSearchesDown())
+
+    app_module.formfill_templates(customer_id=TENANT, limit=6)
+
+    key = app_module.derived_key("formfill_templates", TENANT, 6)
+    assert cache.get(key) is None
+    assert key not in down.written_keys
+
+
+def test_form_fill_predictions_are_not_stored_when_they_failed(down, monkeypatch):
+    # The fields are predicted in worker threads; their failures must count.
+    monkeypatch.setattr(app_module, "v2_client", PredictionsDown())
+    monkeypatch.setattr(app_module.public_demo, "ENABLED", False)
+
+    app_module.formfill_predict({"customer_id": TENANT, "vendor": "Telia Finland Oyj"})
+
+    assert not [k for k in cache._l1 if "formfill" in str(k)], "L1 stored the failed predictions"
+    assert not [k for k in down.written_keys if "formfill" in k]
