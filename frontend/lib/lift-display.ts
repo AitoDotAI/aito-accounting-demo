@@ -10,3 +10,9 @@ export const NEAR_ONE = { low: 0.8, high: 1.25 };
 export function isNearOne(lift: number): boolean {
   return lift >= NEAR_ONE.low && lift <= NEAR_ONE.high;
 }
+
+// Two decimals, as the backend rounds the lift: to one decimal a lift of
+// 0.78 read "×0.8", the band's edge, while being shown bold as outside it.
+export function liftLabel(lift: number): string {
+  return `×${lift.toFixed(2)}`;
+}

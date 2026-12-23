@@ -118,8 +118,8 @@ test("a lift close to 1 is greyed and a large one is not", async () => {
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
     });
     await page.goto(`http://localhost:${port}/cfo/?customer_id=CUST-0001`);
-    const near = page.getByText("×1.1", { exact: true });
-    const far = page.getByText("×2.4", { exact: true });
+    const near = page.getByText("×1.10", { exact: true });
+    const far = page.getByText("×2.40", { exact: true });
     await far.waitFor({ timeout: 10000 });
 
     assert.equal(await near.getAttribute("data-near-one"), "true");

@@ -6,7 +6,7 @@ loaded nowhere. Loading needs ADR 0034's books in Aito, which is Antti's call.
 
 ## Context
 
-FP&A and consolidation teams (the Awanto workshop audience) report a group,
+FP&A and consolidation teams (an FP&A workshop audience) report a group,
 not a company. The group's P&L is its members' P&Ls summed, less what the
 members sold to each other. What they spend their month-end on is the part
 that does not eliminate cleanly: an intercompany sale booked by the seller
