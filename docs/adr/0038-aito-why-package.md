@@ -28,6 +28,10 @@ nothing from the app.
 - `relate_query`, `read_lifts` and `unusual_this_month(query, table, scope, month, field, rows_in_month, date_field=…)`
   are the lift. `query` is any function that sends a v2 `_query` body.
 - `MIN_ROWS` (20) and `RELATE_LIMIT` (1000) are the thresholds, unchanged.
+- `seasonal_range(series, last, horizon=3, trend_months=3)` is "where it
+  is heading", for any monthly series (added 23.12.2026). A missing month
+  counts as 0. It also returns the replayed ratios.
+  `src/spend_report.forecast_range` calls it.
 
 The app installs the package from its path (`[tool.uv.sources]`).
 `src/spend_report.py` and `src/unusual_this_month.py` keep their names and

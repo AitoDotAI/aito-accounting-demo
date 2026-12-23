@@ -10,6 +10,12 @@ Why a number moved, in two parts:
   (one tenant, one shop) is the population, through an `$on` proposition.
   Below 20 rows in a month no lift is asked for, because it would be
   noise.
+- **Where it is heading** (`seasonal_range`): the next months of a
+  `{month: value}` series as a point and a range. It is seasonal-naive,
+  scaled by the recent trend, with the range taken from the method's own
+  replayed errors. It is arithmetic, not an Aito prediction. **A month
+  missing from the series counts as 0.** `ratios_replayed` returns the raw
+  replayed actual/forecast ratios.
 
 It was extracted from the CFO view of the
 [Aito accounting demo](https://github.com/AitoDotAI/aito-accounting-demo)
