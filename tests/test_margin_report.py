@@ -19,7 +19,9 @@ class Books:
 
     def search(self, table, where, limit=10):
         if self.missing and table != "invoices":
-            raise AitoError(f"table {table} not found", 404)
+            # The answer v2 gives, as recorded by scripts/probe_missing_table.py.
+            raise AitoError(f"Aito v2 returned 404 for POST /_query", 404,
+                            f'{{"kind": "error", "data": {{"code": "not_found", "message": "{table} not found"}}}}')
         if self.fail and self.fail[0] == table:
             raise AitoError(f"Aito v2 returned {self.fail[1]} for POST /_query: internal detail", self.fail[1])
         rows = [r for r in self.tables.get(table, []) if all(r.get(k) == v for k, v in where.items())]
@@ -163,3 +165,9 @@ def test_a_failed_purchase_read_is_reported_not_raised():
 
 def test_the_basis_says_uncoded_invoices_are_left_out():
     assert "not yet coded are left out" in margin_card(Books(THREE_MONTHS), TENANT, "2026-03")["basis"]
+
+
+def test_a_404_that_is_not_a_missing_table_is_a_failure_not_missing_books():
+    card = margin_card(Books(THREE_MONTHS, fail=("payroll", 404)), TENANT, "2026-03")
+
+    assert card["reason"].startswith("could not read the books")

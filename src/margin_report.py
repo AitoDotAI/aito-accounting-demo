@@ -41,9 +41,10 @@ def margin_card(client, customer_id: str, month: str) -> dict:
         inventory = _read(client, "inventory", customer_id)
         purchases = _read(client, "invoices", customer_id)
     except AitoError as exc:
-        # 404 only: a 400 can also be a bad query (a renamed field), which
-        # must not read as "not loaded".
-        if exc.status_code == 404:
+        # Measured (scripts/probe_missing_table.py, v2.12.0 and v2.13.3): a
+        # missing table is a 404 whose body has code "not_found". Anything
+        # else is a failure, not "not loaded".
+        if exc.status_code == 404 and '"not_found"' in str(exc.body):
             return {"available": False, "reason": NEEDS_STEP2}
         return {"available": False, "reason": "could not read the books: " + public_demo.error_text(exc)}
     if not sales:
