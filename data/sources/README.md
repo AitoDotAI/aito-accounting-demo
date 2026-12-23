@@ -83,8 +83,9 @@ European Central Bank, *Euro foreign exchange reference rates*, the full
 history file https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist.zip,
 retrieved 2026-12-23 (last row 2026-12-22).
 
-- Extract: SEK and CHF per 1 EUR, as published, for 2024-12-02 to
-  2026-02-27 (316 working days). Days without a rate (weekends, TARGET
+- Extract: SEK and CHF per 1 EUR, as published, for 2023-12-01 to
+  2026-02-27 (571 working days), widened on 2026-12-23 for the two-year
+  set of the intercompany pre-registration. Days without a rate (weekends, TARGET
   holidays) are not in the file; `src/fx_rates.py` uses the last rate
   published before them and says so.
 - The ECB publishes these rates "for information purposes only", so the

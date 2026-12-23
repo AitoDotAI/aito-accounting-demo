@@ -138,3 +138,67 @@ def test_swiss_uids_carry_the_mod_11_check_digit():
     from data.cross_border_group import swiss_uid
     # Weights 5,4,3,2,7,6,5,4 over 11628171 sum to 132; 132 mod 11 = 0 -> check digit 0.
     assert swiss_uid(Digits([1, 1, 6, 2, 8, 1, 7, 1])) == "CHE-116.281.710"
+
+
+# --- The frozen pre-registration's set (docs/notes/ic-recognition-preregistration.md) ---
+
+from data.cross_border_group import GROUPS, NAME_VARIANTS, TWO_YEARS, group_members  # noqa: E402
+
+
+def test_group_zero_is_the_group_of_pr_110():
+    assert {e: m["name"] for e, m in group_members(0).items()} == {e: m["name"] for e, m in MEMBERS.items()}
+    assert [{k: v for k, v in line.items() if k != "group_id"} for line in ledger_lines(group=0)] == \
+        [{k: v for k, v in line.items() if k != "group_id"} for line in LINES]
+
+
+def test_the_twelve_groups_have_their_own_names_and_registration_numbers():
+    names = {group_members(g)["SE-PARENT"]["name"] for g in range(GROUPS)}
+    regs = {line["counterparty_reg"] for g in range(GROUPS) for line in ledger_lines(group=g)
+            if line["true_ic_type"] != "not intercompany" and line["counterparty_reg"]}
+    assert len(names) == GROUPS == 12
+    assert len(regs) == 2 * GROUPS
+
+
+def test_two_years_carry_each_years_own_invoice_numbers_and_quarters():
+    lines = ledger_lines(group=3, months=TWO_YEARS)
+    assert {line["booked"][:4] for line in lines} >= {"2024", "2025"}
+    swiss_sales = [line for line in lines if line["role"] == "seller" and line["entity_id"] == "CH-SUB"]
+    assert all(line["invoice_number"].startswith(f"RE-{line['booked'][:4]}-") for line in swiss_sales)
+    assert any("Q1 2024" in line["text"] for line in lines)
+
+
+def test_varied_names_change_only_intercompany_counterparty_names():
+    exact, varied = ledger_lines(group=5, months=TWO_YEARS), ledger_lines(group=5, names="varied", months=TWO_YEARS)
+    assert len(exact) == len(varied)
+    for a, b in zip(exact, varied):
+        # `planted_name` is a measuring column: which kind of name D1 drew.
+        assert {k: v for k, v in a.items() if k != "counterparty_name"} == \
+            {k: v for k, v in b.items() if k not in ("counterparty_name", "planted_name")}
+        if a["true_ic_type"] == "not intercompany":
+            assert a["counterparty_name"] == b["counterparty_name"]
+
+
+def test_varied_names_follow_the_stated_rates_and_former_names_are_the_parents_only():
+    members = group_members(5)
+    lines = [line for line in ledger_lines(group=5, names="varied", months=TWO_YEARS)
+             if line["true_ic_type"] != "not intercompany"]
+    kinds = Counter(line["planted_name"] for line in lines)
+    for kind, share in NAME_VARIANTS.items():
+        # "exact" also takes the former-name draw on lines naming the subsidiary,
+        # which has no former name, so only the other kinds are checked here.
+        if kind not in ("former", "exact"):
+            assert kinds[kind] / len(lines) == pytest.approx(share, abs=0.06), kind
+    former = [line for line in lines if line["planted_name"] == "former"]
+    assert former and all(line["entity_id"] == "CH-SUB" for line in former)
+    assert all(line["counterparty_name"] == members["SE-PARENT"]["former_name"] for line in former)
+
+
+def test_a_varied_name_keeps_the_members_real_registration_number():
+    exact = {line["line_id"]: line["counterparty_reg"] for line in ledger_lines(group=2, months=TWO_YEARS)}
+    for line in ledger_lines(group=2, names="varied", months=TWO_YEARS):
+        assert line["counterparty_reg"] == exact[line["line_id"]]
+
+
+def test_the_look_alike_third_party_carries_the_groups_family_name():
+    family = group_members(7)["SE-PARENT"]["family"]
+    assert any(line["counterparty_name"] == f"{family} Bygg AB" for line in ledger_lines(group=7))

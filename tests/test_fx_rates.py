@@ -25,8 +25,8 @@ def test_the_euro_is_one_to_one():
 
 
 def test_a_date_before_the_table_is_an_error_not_a_guess():
-    with pytest.raises(ValueError, match="2024-11-29"):
-        rate_on("SEK", date(2024, 11, 29))
+    with pytest.raises(ValueError, match="2023-11-30"):
+        rate_on("SEK", date(2023, 11, 30))
 
 
 def test_a_date_long_after_the_last_published_rate_is_an_error():
