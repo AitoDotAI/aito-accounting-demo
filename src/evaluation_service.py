@@ -74,7 +74,12 @@ DOMAINS: dict[str, dict] = {
         "id_field": "transaction_id",
         "predict_targets": [
             {"field": "vendor_name", "label": "Vendor name"},
-            {"field": "invoice_id", "label": "Linked invoice"},
+            # Links to `invoices`, every tenant's: without the filter on the
+            # linked row, another tenant's invoice id could be ranked and
+            # printed in `cases[].predicted`. The live matcher has the same
+            # filter (src/matching_service.py).
+            {"field": "invoice_id", "label": "Linked invoice",
+             "scope_candidates_by": "invoice_id.customer_id"},
         ],
         "input_fields": [
             {"field": "description", "label": "Bank description", "default": True},
