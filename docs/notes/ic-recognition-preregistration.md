@@ -1,6 +1,7 @@
 # Pre-registration: recognising intercompany lines across two charts (ADR 0037)
 
-**Registered:** 2026-12-23, before the code and before any run. The bars
+**Registered:** 2026-12-23, before the code and before any run. Revised
+the same day, before freezing, to add the primary arms T and M (below). The bars
 in "Decision rules" are **proposed** here and **frozen by Antti**: until
 he has frozen them, the run does not happen.
 
@@ -37,8 +38,10 @@ this note is committed and before the run:
        side's register (10%);
      - a one-character typo (5%).
      These rates are **assumptions**, with no published source, and are
-     named as such in the generator's ASSUMPTIONS. A D1 result holds only
-     under them, and is reported that way.
+     named as such in the generator's ASSUMPTIONS. They are illustrative,
+     not measured. A D1 result holds only under them, is reported that way,
+     and is never quoted. The rules get the same fuzzy tools on D1 as on
+     D0 (R2, R3).
 
 The registration number keeps the #110 shares: 90% of BAS lines, 60% of
 KMU lines. The third-party look-alike (Fjällvik Bygg AB) is in both
@@ -151,6 +154,108 @@ and SE-D0.
    accuracy beats the rule type by ≥ 5 points.
 4. **Nothing from D1 is quoted outside the demo,** because D1 rests on
    assumed rates. No number is published without Antti.
+
+## Revision, 2026-12-23, before the bars are frozen: the primary Aito arms
+
+The CPO's review: if recognition turns out rule-solved (as predicted
+above), that is the honest "rules win here" arm. The Aito case in the
+prospect's list is the judgement after it:
+- predicting the **type** of a recognised line;
+- **matching** the two sides when amounts, dates and rates differ.
+
+Both are added here as the **primary** arms, with the same data, split,
+leakage rules and engine images. Recognition stays, as the secondary arm.
+
+### Arm T: the intercompany type
+
+- **Lines:** the test lines that really are intercompany. Recognition is
+  taken as given, so the type is measured on its own.
+- **Values:** management fee, cost recharge, services, loan interest:
+  the four types the verified accounts support. Goods sales and dividends
+  need accounts not yet verified (BAS intercompany purchases and dividend
+  income, KMU dividend income). They are a stated gap, not generated.
+- **Rule baselines:**
+  - TA: the most common type in history for the line's entity and
+    account;
+  - TK: a fixed keyword map on the text, tokens as prefixes, first match
+    wins:
+    - management fee: management, umlage;
+    - cost recharge: vidarefakturering, weiterbelastung, licens, lizenz;
+    - loan interest: ränta, zins, interest;
+    - services: engineering, konstruktion;
+    - no match: TA's answer.
+  - The better of the two, chosen on the test set, is the bar.
+- **Aito:** `_predict true_ic_type` over the history's intercompany lines.
+  `where` holds `entity_id`, `account_number`, `text` (Text),
+  `counterparty_name` (Text) and `invoice_currency`. The account is
+  allowed here: it is evidence of type, not its definition. 3562 covers
+  both fees and recharges, and a planted type mismatch puts a fee on a
+  goods account.
+- **Prediction:** the account and keyword rules are right on almost every
+  line. Aito's chance is the type-mismatched lines, about 4% of
+  purchases. **We do not predict that Aito wins.**
+
+### Arm M: matching the two sides across currencies
+
+- **Lines:** each test purchase that really is intercompany (the buyer's
+  line).
+- **Candidates:** the other entity's sales, issued 0 to 60 days before
+  the purchase is booked, not yet matched.
+- **Rule, RM:** applied in this order.
+  1. If the purchase quotes a candidate's invoice number, that candidate.
+  2. Otherwise, among candidates whose EUR amounts (each side at its own
+     booking date's ECB rate) differ by at most 2%, the one closest in
+     amount, then in date.
+  3. Otherwise, no match.
+- **Aito:** the pair-feature table of ADR 0036's second registration,
+  with one feature added:
+  - `fx_residual`: the EUR difference left once the rate-date part is
+    removed (`src/ic_currency.py`), as `exact`, `le1`, `le5` or `more`;
+  - `amount_diff` in EUR at the two sides' own dates;
+  - `lag`;
+  - `same_kind` (from arm T's rule);
+  - `name_overlap`;
+  - `reference_quoted`.
+  The pairs are built from history purchases, with the same candidate rule.
+  It is `_predict is_match`, the candidate's score is `$p` of true, and
+  candidates are ranked by score, then date.
+- **Hybrid, HM:** RM proposes, and arm M's score for that candidate gates
+  it at the pending 0.80.
+- **Prediction:** RM is right wherever the reference is quoted or the
+  amounts agree. The cases where judgement is needed are the unreferenced
+  partial and type-mismatched purchases. There are few of them (about 2-4
+  in the test set), so a difference there cannot be significant. We
+  predict that the hybrid's auto-rate and precision are the result worth
+  reporting, as in ADR 0036.
+
+### Measures added
+
+- **T:**
+  - type accuracy, with Wilson intervals;
+  - by planted process;
+  - McNemar against the best type rule.
+- **M:**
+  - top-1 and top-3;
+  - "no match" counted correct only when the true sale is outside the
+    window;
+  - McNemar against RM;
+  - HM at 0.80: the auto-rate, and the precision among the matches it
+    acts on;
+  - every failure listed.
+- **Holm** over the primary comparisons: T and M, on CH-D1, SE-D1, CH-D0
+  and SE-D0. That is 8 comparisons; recognition's 4 are secondary.
+
+### Decision rules added (proposed; frozen by Antti)
+
+5. **Aito beats the type rule** only if it is ≥ 5 points higher with
+   Holm-adjusted McNemar p < 0.05, on both images.
+6. **Aito beats RM** under the same rule, on top-1.
+7. **The matching product story is the hybrid** if, at 0.80:
+   - its precision is ≥ 95%;
+   - it acts on at least 20 purchases across the test set.
+8. **Otherwise,** the demo shows the rule's matches with their reasons,
+   and the type from the rule. The 2.2 story is then "rules where rules
+   work", said plainly.
 
 ## Run discipline
 
