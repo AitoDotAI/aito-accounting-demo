@@ -6,6 +6,7 @@ step's `kind` tells the page what sort of answer it is showing, so a sum is
 never dressed as a prediction.
 """
 
+from src.account_groups import account_group_of
 from src.anomaly_service import scan_invoice
 from src.assistant_modes import GL_AUTOFILL, assistant_mode, assistant_summary
 from src.invoice_service import REVIEW_THRESHOLD
@@ -18,6 +19,7 @@ from src.cfo_lines import (
     overridden_invoice_ids,
 )
 from src.spend_report import (
+    CAPEX_ACCOUNT,
     forecast_range,
     month_comparison,
     month_of,
@@ -27,7 +29,10 @@ from src.spend_report import (
 from src.unusual_this_month import unusual_this_month
 
 # The fields a change is split by: account, vendor and cost centre.
-DRIVER_FIELDS = ("gl_code", "vendor", "cost_centre")
+DRIVER_FIELDS = ("account_group", "gl_code", "vendor", "cost_centre")
+# Derived here, not stored in Aito, so `_relate` cannot be asked about it.
+# Follow-up (not built): store it as a column and relate at group level too.
+NOT_AN_AITO_COLUMN = {"account_group": "by account: see the Account tab"}
 TOP_DRIVERS = 8
 # More than the largest tenant holds (16,000 in the fixture).
 MAX_TENANT_INVOICES = 50000
@@ -56,8 +61,12 @@ def tenant_invoices(client, customer_id: str) -> list[dict]:
 
 def booked(invoices: list[dict]) -> list[dict]:
     """Invoices coded to an account. One still waiting for coding is not yet
-    in the books, so it is not spend; the report counts it separately."""
-    return [inv for inv in invoices if inv.get("routed", True)]
+    in the books, so it is not spend; the report counts it separately.
+
+    Each operating invoice gets its account group; capex keeps none (it is
+    not spend, and the spend sums leave it out)."""
+    return [{**inv, "account_group": account_group_of(inv["gl_code"])} if inv["gl_code"] != CAPEX_ACCOUNT
+            else inv for inv in invoices if inv.get("routed", True)]
 
 
 # Why the lift column can be empty on the v1 API: there, `$on` with the
@@ -87,7 +96,7 @@ def build_report(client, customer_id: str, month: str | None = None,
     comparison = month_comparison(months, month)
     drivers = {}
     for field in DRIVER_FIELDS:
-        if with_lift:
+        if with_lift and field not in NOT_AN_AITO_COLUMN:
             unusual = unusual_this_month(client, customer_id, month, field, comparison["invoices"])
         else:
             unusual = {"lifts": {}, "too_few_invoices": False, "min_invoices": None}
@@ -96,7 +105,8 @@ def build_report(client, customer_id: str, month: str | None = None,
             row["unusual"] = unusual["lifts"].get(row["key"])
         drivers[field] = {"rows": rows, "too_few_invoices": unusual["too_few_invoices"],
                           "min_invoices": unusual["min_invoices"],
-                          "lift_unavailable": None if with_lift else LIFT_NEEDS_V2}
+                          "lift_unavailable": NOT_AN_AITO_COLUMN.get(field)
+                          or (None if with_lift else LIFT_NEEDS_V2)}
 
     month_lines = [inv for inv in invoices if month_of(inv) == month]
     pending = [inv for inv in everything if not inv.get("routed", True) and month_of(inv) == month]
