@@ -24,17 +24,26 @@ It asks:
   `data/generate_groups.py --shared-services`, at the commit that adds
   this note. Both are seeded by hashes. The assumptions are listed in
   `SHARED_SERVICES` (data/groups_model.py).
-- **Subset, fixed now by size alone:** the free engine image caps a table
-  at 10,000 rows, and the whole fixture has 30,456 `ic_pairs` rows. The
-  run takes the **seven groups with the fewest training pairs**:
-  GRP-Vantaa, GRP-Suomi, GRP-Tornio, GRP-Lumi, GRP-Aalto, GRP-Ilmarinen
-  and GRP-Kotka, with 8,838 pairs. The subset was chosen from pair counts
-  only, before any rule error or score was looked at in it. The app
-  trains on the groups that exist, so this is the app's own path on a
-  group of seven.
-- **Expected counts (stop rule):** 2,088 purchases, of which 655 are
-  unreferenced, and 8,838 `ic_pairs` rows. Any difference stops the run;
-  it is recorded as a dated amendment before anything is scored.
+- **Subset, a seeded random draw of groups (amended 2026-12-23, before
+  any draw or run).** The free engine image caps a table at 10,000 rows,
+  and the whole fixture has 30,456 `ic_pairs` rows, so not every group
+  fits. The first version of this note took the seven smallest groups.
+  That choice was blind, but it would let the result speak only for small
+  groups, so the CPO asked for a random draw instead:
+  - Sort the 16 group ids, then shuffle them with Python's
+    `random.Random(20261223).shuffle`.
+  - Take the longest prefix of the shuffled list whose training pairs
+    total at most 10,000.
+  - Each group's pair count is `ic_pairs_table` over that group's own
+    lines.
+  - The seed and the rule are fixed here and committed before the draw
+    is made. The draw reads pair counts only: no rule proposal, score or
+    error.
+  - The drawn groups and the expected counts are added below, as a dated
+    amendment, before anything is scored. The result note prints the
+    pair-count distribution of the drawn groups beside all 16.
+- **Expected counts (stop rule):** set by the draw amendment. Any later
+  difference stops the run.
 - **Truth:** `true_reference`, as in #124. Train and test are disjoint by
   construction, also as in #124.
 

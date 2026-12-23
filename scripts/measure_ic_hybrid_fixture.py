@@ -42,12 +42,26 @@ DATA = Path(__file__).resolve().parent.parent / "data"
 BOOKS = DATA / "books"
 # The stop rule: these are the counts #97 reported. Any difference stops the run.
 EXPECTED = {"purchases": 2376, "unreferenced": 704, "ic_pairs": 3907}
-# The second pre-registration: the seven groups with the fewest training
-# pairs, fixed by size alone so the table fits the free image's 10,000 rows.
-RULE_ERRORS_GROUPS = ["GRP-Vantaa", "GRP-Suomi", "GRP-Tornio", "GRP-Lumi", "GRP-Aalto",
-                      "GRP-Ilmarinen", "GRP-Kotka"]
-RULE_ERRORS_EXPECTED = {"purchases": 2088, "unreferenced": 655, "ic_pairs": 8838}
+# The second pre-registration: a seeded random draw of groups, the longest
+# prefix of a shuffled list that fits the free image's 10,000 rows.
+RULE_ERRORS_SEED = 20261223
+ROW_CAP = 10_000
+RULE_ERRORS_EXPECTED = None   # set by the draw amendment, before any scoring
 MIN_WRONG_PROPOSALS = 10
+
+
+def draw_groups(groups: list[dict], pair_counts: dict[str, int]) -> list[str]:
+    """The pre-registered draw: shuffle the sorted ids with the seed, keep the prefix that fits."""
+    import random
+    ids = sorted(g["group_id"] for g in groups)
+    random.Random(RULE_ERRORS_SEED).shuffle(ids)
+    drawn, total = [], 0
+    for gid in ids:
+        if total + pair_counts[gid] > ROW_CAP:
+            break
+        drawn.append(gid)
+        total += pair_counts[gid]
+    return drawn
 # As src/books_schema.py on #99, created as a collection the way #99 loads it.
 IC_PAIRS_COLUMNS = {"amount_diff": {"type": "String"}, "lag": {"type": "String"},
                     "same_kind": {"type": "String"}, "name_overlap": {"type": "String"},
@@ -91,14 +105,24 @@ def main(argv: list[str]) -> int:
     expected = EXPECTED
     if rule_errors:
         from data.groups_model import ic_pairs_table
-        groups = [g for g in groups if g["group_id"] in RULE_ERRORS_GROUPS]
-        sales = [s for s in sales if s["group_id"] in RULE_ERRORS_GROUPS]
-        purchases = [p for p in purchases if p["group_id"] in RULE_ERRORS_GROUPS]
-        # The app's training table, built from the subset's own referenced lines.
+        pair_counts = {g["group_id"]: len(ic_pairs_table(
+            [s for s in sales if s["group_id"] == g["group_id"]],
+            [p for p in purchases if p["group_id"] == g["group_id"]], names)) for g in groups}
+        drawn = draw_groups(groups, pair_counts)
+        print(f"drawn (seed {RULE_ERRORS_SEED}): {drawn}", file=sys.stderr)
+        print(f"pairs per group, drawn: {sorted(pair_counts[g] for g in drawn)}; "
+              f"all 16: {sorted(pair_counts.values())}", file=sys.stderr)
+        groups = [g for g in groups if g["group_id"] in drawn]
+        sales = [s for s in sales if s["group_id"] in drawn]
+        purchases = [p for p in purchases if p["group_id"] in drawn]
+        # The app's training table, built from the drawn groups' own referenced lines.
         pairs = ic_pairs_table(sales, purchases, names)
         expected = RULE_ERRORS_EXPECTED
     counts = {"purchases": len(purchases), "unreferenced": sum(1 for p in purchases if not p["ic_reference"]),
               "ic_pairs": len(pairs)}
+    if expected is None:
+        sys.exit(f"STOP: no expected counts registered yet; the draw gives {counts}. "
+                 "Record them as a dated amendment before scoring.")
     if counts != expected:
         sys.exit(f"STOP: counts {counts} differ from the pre-registered {expected}; amend before scoring")
     if "--counts-only" in argv:
