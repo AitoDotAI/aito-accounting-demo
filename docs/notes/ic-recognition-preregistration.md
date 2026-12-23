@@ -257,6 +257,68 @@ leakage rules and engine images. Recognition stays, as the secondary arm.
    and the type from the rule. The 2.2 story is then "rules where rules
    work", said plainly.
 
+## Revision, 2026-12-23, before the bars are frozen: power, and a larger set
+
+**What a comparison can detect.** An exact two-sided McNemar test
+looks only at the discordant lines: one side right, the other wrong.
+
+- **The best case** is every discordant line favouring the same side. Then
+  p = 2 × 0.5^k for k discordant lines. That takes k ≥ 6 for p < 0.05, and
+  k ≥ 8 for p < 0.0083.
+- **0.0083 is Holm's first threshold** over six primary comparisons (see
+  "Comparisons" below).
+- **The required N:** a 5-point effect makes 5% of the lines discordant
+  in the best case. That needs **N ≥ 160 lines per comparison**, as a lower
+  bound. Any discordant line favouring the other side raises it.
+
+**At the planned size (one group), nothing primary is decidable:**
+
+| Comparison | Expected test N |
+|---|---|
+| T, per entity | about 26 |
+| M, per buyer entity | about 12-14 |
+| M, the judgement cases | about 2-4 |
+
+**So the set is enlarged,** with the generator's truth and stated rates
+unchanged:
+- **12 groups,** shaped as #110's, each with its own generated names,
+  registration numbers and amounts, drawn per group from the same
+  ASSUMPTIONS.
+- **Aito's history** is all 12 groups' history months. That is an
+  accounting firm's book of client groups.
+- **The rules** use each group's own register. Candidates for matching
+  come only from the same group.
+- **Row counts** stay under the free image's caps (10,000 rows per table):
+  - recognition: about 8,800 history lines;
+  - type: about 1,800 history intercompany lines;
+  - matching pairs: about 5,500.
+  The dry run checks these.
+
+**Expected test N with 12 groups:**
+- T: about 310 per entity;
+- M: about 170 (CH buyers) and 145 (SE buyers), so M is **pooled across
+  the two entities**: about 310 per data condition.
+
+**Comparisons.** The primary set is now six:
+- T on CH-D0, CH-D1, SE-D0 and SE-D1;
+- M pooled, on D0 and D1.
+Holm runs over these six. Recognition stays secondary.
+
+**Declared descriptive in advance, whatever the result:**
+- M restricted to the judgement cases (unreferenced and partial, or
+  type-mismatched purchases), about 25-50 in all;
+- every result split by planted process;
+- every recognition arm.
+
+**When the discordant count is too small:** if a primary comparison has
+fewer than 8 discordant lines, it is reported as **"not enough cases to
+decide"**. That is neither a win nor a loss, and no bar is called met or
+failed on it.
+
+The hybrid's auto-rate and precision at 0.80 stay the headline for
+matching (bar 7). Its "at least 20 acted purchases" is reachable at this
+size.
+
 ## Run discipline
 
 One run of `scripts/probe_ic_recognition.py` in the probe workflow, on
