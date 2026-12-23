@@ -54,17 +54,29 @@ interface Harness {
   calls: Call[];
   /** Let go of an answer that `open({ hold })` is holding. */
   release: (path: string, customer: string) => void;
+  /** Resolves once the page has asked for `path` for `customer`. */
+  requested: (path: string, customer: string) => Promise<void>;
+  /** Resolves once the answer to `path` for `customer` has been delivered to the page. */
+  answered: (path: string, customer: string) => Promise<void>;
   switchTo: (customer: string) => Promise<void>;
   close: () => Promise<void>;
 }
 
-/** `hold`: answers to hold from the very first request, as [path, customer] pairs. */
-async function open(opts: { hold?: [string, string][] } = {}, startAt: string = A): Promise<Harness> {
+/** `hold`: answers to hold from the very first request, as [path, customer] pairs.
+ *  `cpuSlowdown`: Chrome's CPU throttled through CDP, as on a loaded machine. */
+async function open(opts: { hold?: [string, string][]; cpuSlowdown?: number } = {},
+                    startAt: string = A): Promise<Harness> {
   const server = serveOut().listen(0);
   const port = (server.address() as { port: number }).port;
   const browser = await chromium.launch({ executablePath: chromiumPath() });
   const page = await (await browser.newContext()).newPage();
+  const slowdown = opts.cpuSlowdown ?? 1;
+  if (slowdown > 1) {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: slowdown });
+  }
   const calls: Call[] = [];
+  const delivered: Call[] = [];
   const holds = new Map<string, Promise<void>>();
   const releases = new Map<string, () => void>();
   for (const [path, customer] of opts.hold ?? []) {
@@ -81,11 +93,24 @@ async function open(opts: { hold?: [string, string][] } = {}, startAt: string = 
     if (held) await held;
     await route.fulfill({ status: 200, contentType: "application/json",
       body: JSON.stringify(answer(u.pathname, customer, vendor)) });
+    delivered.push({ path: u.pathname, customer, vendor });
   });
+  // Waits on what happened, not on time: under load a fixed wait can end
+  // before the page has asked (the test then checks nothing) or before a
+  // switch is taken (td-20261223105947108524).
+  const until = async (list: Call[], path: string, customer: string, what: string) => {
+    const deadline = Date.now() + 20_000;
+    while (!list.some((c) => c.path === path && c.customer === customer)) {
+      if (Date.now() > deadline) throw new Error(`${path} for ${customer} was never ${what}`);
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  };
   await page.goto(`http://localhost:${port}/formfill/?customer_id=${startAt}`);
   return {
     page, calls,
     release: (path, customer) => releases.get(`${path}|${customer}`)?.(),
+    requested: (path, customer) => until(calls, path, customer, "requested"),
+    answered: (path, customer) => until(delivered, path, customer, "answered"),
     switchTo: async (customer) => {
       // The customer changes in place, as it does from the picker.
       await page.evaluate((id) => {
@@ -159,10 +184,12 @@ test("a template still in flight for the previous customer does not land on the 
   const release = () => h.release("/api/formfill/template", A);
   try {
     await preloaded(h.page);            // the preload asked for A's template; the answer is held
+    await h.requested("/api/formfill/template", A);
     await h.switchTo(B);
-    await h.page.waitForTimeout(1000);   // not networkidle: the held request never idles
+    await h.requested("/api/formfill/templates", B);   // the switch has been taken
     release();
-    await h.page.waitForTimeout(1000);
+    await h.answered("/api/formfill/template", A);     // A's late answer has reached the page
+    await settle(h.page);
     const text = await h.page.innerText("body");
     assert.ok(!text.includes(`APPROVER-OF-${A}`), `${A}'s template is on ${B}'s page`);
     assert.equal(await h.page.locator("button:has-text('Apply template')").count(), 0,
@@ -170,16 +197,18 @@ test("a template still in flight for the previous customer does not land on the 
   } finally { release(); await h.close(); }
 });
 
-test("the example templates in flight for the previous customer are not preloaded for the new one", async () => {
-  const h = await open({ hold: [["/api/formfill/templates", A]] });
+for (const cpuSlowdown of [1, 8]) {
+test(`the example templates in flight for the previous customer are not preloaded for the new one (CPU x${cpuSlowdown})`, async () => {
+  // x8: a loaded machine, as when the e2e files run in parallel (td-20261223105947108524).
+  const h = await open({ hold: [["/api/formfill/templates", A]], cpuSlowdown });
   const release = () => h.release("/api/formfill/templates", A);
   try {
-    await h.page.waitForLoadState("domcontentloaded");
-    await h.page.waitForTimeout(500);   // A's list is requested and held
+    await h.requested("/api/formfill/templates", A);   // A's list is asked for and held
     await h.switchTo(B);
-    await h.page.waitForTimeout(1000);
+    await h.requested("/api/formfill/templates", B);   // the switch has been taken
     release();
-    await h.page.waitForTimeout(1000);
+    await h.answered("/api/formfill/templates", A);    // A's late list has reached the page
+    await settle(h.page);
     assert.equal(await h.page.inputValue(VENDOR_INPUT), "", `${A}'s example was preloaded for ${B}`);
     assert.deepEqual(h.calls.filter((c) => c.customer === B && c.vendor === A_VENDOR), []);
     // The late list must not be shown either: the quick-start cards print the
@@ -189,6 +218,7 @@ test("the example templates in flight for the previous customer are not preloade
     assert.ok(!(await h.page.content()).includes(A_VENDOR), `${A}'s vendor is in ${B}'s page`);
   } finally { release(); await h.close(); }
 });
+}
 
 test("a submission message does not follow the form to another customer", async () => {
   const h = await open();
