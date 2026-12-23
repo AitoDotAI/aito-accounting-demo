@@ -258,8 +258,14 @@ they can be promoted directly.
 Every endpoint adds `customer_id` to the `where` clause. Same vendor,
 different customer → different prediction, because the conditional
 probability is computed only over rows that match the where filter.
-No per-tenant Aito instance, no per-tenant table, no isolation
-layer beyond the index.
+No per-tenant Aito instance and no per-tenant table.
+
+This is **scoping, not isolation**. The `customer_id` condition decides
+which rows a prediction is computed from, but every tenant's rows sit in
+one table, and a condition is evidence for the prediction, not a
+boundary. Where customers' data must be kept apart, give each customer
+its own Aito database or table, as Aito's own guidance says; do not rely
+on a `customer_id` condition for that (ADR 0012).
 
 [→ Implementation](src/precomputed.py) | [Use case guide](docs/use-cases/multi-tenant-accounting.md) | [ADR](docs/adr/0012-single-table-multitenancy.md)
 

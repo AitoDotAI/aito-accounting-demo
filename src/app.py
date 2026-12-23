@@ -1,8 +1,10 @@
 """Predictive Ledger — Multi-tenant Aito Demo API.
 
 Every endpoint accepts customer_id to scope predictions to a specific
-customer's data. This demonstrates single-table multi-tenancy where
-Aito isolates predictions via the where clause.
+customer's data. This demonstrates single-table multi-tenancy: the
+where clause scopes each prediction to one tenant's rows. That is
+scoping, not isolation (ADR 0012); data that must be kept apart belongs
+in a database per customer.
 
 Form Fill calls Aito live. Other views can use pre-computed data
 (if available) or call Aito live.
