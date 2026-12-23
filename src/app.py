@@ -22,6 +22,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from src.aito_client import AitoClient, AitoError
+from src.aito_failures import in_this_context, watching_aito
 from src import admin_ops, cache, precomputed, public_demo
 from src.badges import badge_metrics
 from src.cache_keys import derived_key, page_cache_key, scoped_key
@@ -184,43 +185,12 @@ def _warm_top_customers():
             print(f"warmup: cannot list customers: {e}")
             return
 
-        from src.invoice_service import predict_invoice, compute_metrics
-
-        def warm_one(cust, deep=False):
-            cid = cust["customer_id"]
-            try:
-                # Mine per-customer rules once and cache for downstream use
-                mined = routing_rules(v2_client, cid)  # promoted rules route (ADR 0025)
-                cache.set(page_cache_key("mined_rules", cid), mined, ttl=_ttl(1800))
-
-                # Fast: invoices + quality (always)
-                result = v2_client.search("invoices", {"customer_id": cid}, limit=20)
-                with ThreadPoolExecutor(max_workers=8) as pool:
-                    preds = list(pool.map(
-                        lambda inv: predict_invoice(v2_client, {**inv, "customer_id": cid}, rules=mined),
-                        result.get("hits", []),
-                    ))
-                data = {"invoices": [p.to_dict() for p in preds], "metrics": compute_metrics(preds)}
-                cache.set(page_cache_key("invoices", cid), data)
-                cache.set(page_cache_key("quality", cid), get_quality_overview(v2_client, customer_id=cid))
-
-                # Deep: matching + anomalies + rules (only for top customers)
-                if deep:
-                    _match_and_cache(cid)
-                    cache.set(page_cache_key("anomalies", cid), scan_all(v2_client, customer_id=cid))
-                    cache.set(page_cache_key("rules", cid), mine_rules(v2_client, customer_id=cid))
-                    print(f"  {cid}: cached (deep)")
-                else:
-                    print(f"  {cid}: cached (fast)")
-            except Exception as e:
-                print(f"  {cid} error: {e}")
-
         # Warm top 3 deeply (all views), customers 4-5 fast only
         with ThreadPoolExecutor(max_workers=5) as pool:
             futures = []
             for i, cust in enumerate(top_customers):
                 deep = i < 3
-                futures.append(pool.submit(warm_one, cust, deep))
+                futures.append(pool.submit(warm_tenant, cust["customer_id"], deep))
             for f in futures:
                 f.result()
 
@@ -549,6 +519,55 @@ def health():
     return result
 
 
+def _store_unless_aito_failed(key: str, compute, **cache_kwargs):
+    """Compute a page and cache it, unless an Aito call failed while computing it.
+
+    The services catch `AitoError` and return what they could, often all
+    zeros. Stored, that would show an outage to every visitor until it
+    expired (td-20261105161953190031). The visitor who hit the failure gets
+    the same answer either way.
+    """
+    with watching_aito() as failures:
+        result = compute()
+    if failures:
+        print(f"cache: not storing {key}: {len(failures)} Aito call(s) failed, first: {failures[0][:200]}")
+    else:
+        cache.set(key, result, **cache_kwargs)
+    return result
+
+
+def warm_tenant(cid: str, deep: bool = False) -> None:
+    """Fill one tenant's page caches at startup; deep adds matching, anomalies and rules."""
+    from concurrent.futures import ThreadPoolExecutor
+    from src.invoice_service import predict_invoice, compute_metrics
+    try:
+        mined = _store_unless_aito_failed(page_cache_key("mined_rules", cid),
+                                          lambda: routing_rules(v2_client, cid),  # promoted rules route (ADR 0025)
+                                          ttl=_ttl(1800))
+
+        def invoices_page():
+            result = v2_client.search("invoices", {"customer_id": cid}, limit=20)
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                preds = list(pool.map(
+                    in_this_context(lambda inv: predict_invoice(v2_client, {**inv, "customer_id": cid}, rules=mined)),
+                    result.get("hits", []),
+                ))
+            return {"invoices": [p.to_dict() for p in preds], "metrics": compute_metrics(preds)}
+
+        _store_unless_aito_failed(page_cache_key("invoices", cid), invoices_page)
+        _store_unless_aito_failed(page_cache_key("quality", cid),
+                                  lambda: get_quality_overview(v2_client, customer_id=cid))
+        if deep:
+            _match_and_cache(cid)
+            _store_unless_aito_failed(page_cache_key("anomalies", cid), lambda: scan_all(v2_client, customer_id=cid))
+            _store_unless_aito_failed(page_cache_key("rules", cid), lambda: mine_rules(v2_client, customer_id=cid))
+            print(f"  {cid}: warmed (deep)")
+        else:
+            print(f"  {cid}: warmed (fast)")
+    except Exception as e:
+        print(f"  {cid} error: {e}")
+
+
 @app.get("/api/invoices/by_vendor")
 def invoices_by_vendor(
     customer_id: str = Query(...),
@@ -653,19 +672,24 @@ def invoices_pending(customer_id: str = Query(...), page: int = 1, per_page: int
                         with cache.compute_lock(rules_key):
                             rules = cache.get(rules_key)
                             if rules is None:
-                                rules = routing_rules(v2_client, customer_id)  # promoted rules route (ADR 0025)
-                                cache.set(rules_key, rules, ttl=_ttl(1800))
+                                rules = _store_unless_aito_failed(
+                                    rules_key, lambda: routing_rules(v2_client, customer_id),  # promoted rules route (ADR 0025)
+                                    ttl=_ttl(1800))
 
                     from concurrent.futures import ThreadPoolExecutor
                     from src.invoice_service import predict_invoice
-                    with ThreadPoolExecutor(max_workers=8) as pool:
-                        predictions = list(pool.map(
-                            lambda inv: predict_invoice(v2_client, {**inv, "customer_id": customer_id}, rules=rules),
-                            sample_invoices,
-                        ))
-                    metrics = compute_metrics(predictions)
-                    data = {"invoices": [p.to_dict() for p in predictions], "metrics": metrics}
-                    cache.set(cache_key, data, ttl=_ttl(300))
+
+                    def invoices_page():
+                        with ThreadPoolExecutor(max_workers=8) as pool:
+                            predictions = list(pool.map(
+                                in_this_context(lambda inv: predict_invoice(
+                                    v2_client, {**inv, "customer_id": customer_id}, rules=rules)),
+                                sample_invoices,
+                            ))
+                        return {"invoices": [p.to_dict() for p in predictions],
+                                "metrics": compute_metrics(predictions)}
+
+                    data = _store_unless_aito_failed(cache_key, invoices_page, ttl=_ttl(300))
 
     invoices = data.get("invoices", [])
     total = len(invoices)
@@ -1108,8 +1132,7 @@ def rules_candidates(customer_id: str = Query(...)):
     cached = cache.get(cache_key)
     if cached:
         return cached
-    result = mine_rules(v2_client, customer_id=customer_id)
-    cache.set(cache_key, result, ttl=_ttl(300))
+    result = _store_unless_aito_failed(cache_key, lambda: mine_rules(v2_client, customer_id=customer_id), ttl=_ttl(300))
     return result
 
 
@@ -1123,8 +1146,7 @@ def anomalies_scan(customer_id: str = Query(...)):
     cached = cache.get(cache_key)
     if cached:
         return cached
-    result = scan_all(v2_client, customer_id=customer_id)
-    cache.set(cache_key, result, ttl=_ttl(300))
+    result = _store_unless_aito_failed(cache_key, lambda: scan_all(v2_client, customer_id=customer_id), ttl=_ttl(300))
     return result
 
 
@@ -1275,8 +1297,7 @@ def quality_overview(customer_id: str = Query(...)):
     cached = cache.get(cache_key)
     if cached:
         return cached
-    result = get_quality_overview(v2_client, customer_id=customer_id)
-    cache.set(cache_key, result, ttl=_ttl(300))
+    result = _store_unless_aito_failed(cache_key, lambda: get_quality_overview(v2_client, customer_id=customer_id), ttl=_ttl(300))
     return result
 
 
@@ -1434,8 +1455,7 @@ def quality_evaluations(customer_id: str = Query(...)):
     if cached:
         return cached
     from src.quality_service import compute_evaluations_matrix
-    result = compute_evaluations_matrix(v2_client, customer_id=customer_id)
-    cache.set(cache_key, result, ttl=_ttl(600))
+    result = _store_unless_aito_failed(cache_key, lambda: compute_evaluations_matrix(v2_client, customer_id=customer_id), ttl=_ttl(600))
     return result
 
 
@@ -1514,8 +1534,7 @@ def quality_predictions(customer_id: str = Query(...)):
         return cached
 
     from src.quality_service import compute_prediction_quality
-    result = compute_prediction_quality(v2_client, customer_id=customer_id)
-    cache.set(cache_key, result, ttl=_ttl(600))
+    result = _store_unless_aito_failed(cache_key, lambda: compute_prediction_quality(v2_client, customer_id=customer_id), ttl=_ttl(600))
     return result
 
 
@@ -1969,8 +1988,8 @@ def help_stats(customer_id: str = Query(...)):
     if cached is not None:
         return cached
     from src.help_service import customer_help_stats
-    result = customer_help_stats(v2_client, customer_id)
-    cache.set(cache_key, result, ttl=_ttl(300))
+    result = _store_unless_aito_failed(cache_key, lambda: customer_help_stats(v2_client, customer_id),
+                                       ttl=_ttl(300))
     return result
 
 
