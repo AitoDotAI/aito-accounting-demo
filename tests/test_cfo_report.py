@@ -64,11 +64,58 @@ def test_a_truncated_invoice_fetch_fails_loudly():
         tenant_invoices(FakeClient(history(), total=99999), TENANT)
 
 
-def test_the_report_defaults_to_the_latest_month():
+def test_the_report_defaults_to_the_latest_month_when_it_is_coded():
     report = build_report(FakeClient(history()), TENANT)
 
     assert report["month"] == "2026-04"
     assert report["months_available"][-1] == "2026-04"
+    assert report["default_month_basis"] is not None
+
+
+def waiting_for_coding(rows, month, n):
+    """`n` more invoices in `month` that no one has coded yet."""
+    return rows + [{"invoice_id": f"PENDING-{month}-{i}", "customer_id": TENANT, "vendor": "Kesko Oyj",
+                    "category": "supplies", "cost_centre": "CC-100", "gl_code": "4400", "routed": False,
+                    "amount": 100.0, "invoice_date": f"{month}-20"} for i in range(n)]
+
+
+def test_the_default_skips_months_whose_spend_is_mostly_uncoded():
+    # As in the demo fixture: the last two months still wait for coding, so
+    # their spend is partial and the latest month would open on a wrong number.
+    rows = waiting_for_coding(waiting_for_coding(history(), "2026-04", 60), "2026-03", 40)
+
+    report = build_report(FakeClient(rows), TENANT)
+
+    assert report["month"] == "2026-02"
+    assert "2026-04" in report["months_available"]
+    assert "90%" in report["default_month_basis"]
+
+
+def test_a_month_just_at_the_bar_counts_as_coded():
+    # 30 coded + 3 waiting is 90.9% coded: over the bar.
+    report = build_report(FakeClient(waiting_for_coding(history(), "2026-04", 3)), TENANT)
+
+    assert report["month"] == "2026-04"
+
+
+def test_a_month_picked_by_name_is_shown_even_when_mostly_uncoded():
+    rows = waiting_for_coding(history(), "2026-04", 60)
+
+    report = build_report(FakeClient(rows), TENANT, "2026-04")
+
+    assert report["month"] == "2026-04"
+    assert report["default_month_basis"] is None
+
+
+def test_with_no_month_coded_enough_the_default_is_the_latest():
+    rows = history()
+    for month in sorted({r["invoice_date"][:7] for r in rows}):
+        rows = waiting_for_coding(rows, month, 30)
+
+    report = build_report(FakeClient(rows), TENANT)
+
+    assert report["month"] == "2026-04"
+    assert "no month" in report["default_month_basis"]
 
 
 def test_the_planted_vendor_is_the_top_euro_driver_and_unusual():

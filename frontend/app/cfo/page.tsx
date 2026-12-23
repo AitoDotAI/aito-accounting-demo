@@ -68,6 +68,8 @@ interface DriverSet { rows: Driver[]; too_few_invoices: boolean; min_invoices: n
 interface Versus { month: string; spend: number | null; change: number | null }
 interface Report {
   month: string | null;
+  /** Why this month was opened when none was picked (src/cfo_report.default_month). */
+  default_month_basis?: string | null;
   months_available: string[];
   spend: { spend: number; capex: number; invoices: number; previous_month: Versus; year_earlier: Versus };
   history: { month: string; spend: number }[];
@@ -233,6 +235,7 @@ export default function CfoPage() {
             </div>
           </div>
           <div style={KIND_STYLE}>
+            {report?.default_month_basis && <>Opened on {report.month}, {report.default_month_basis}. </>}
             Sums of the tenant&apos;s booked invoices. Revenue and cash are not in this data.
             {report?.pending && report.pending.invoices > 0 && (
               <> {report.pending.invoices} invoices ({fmtAmount(report.pending.amount)}) are waiting for coding and are not in spend yet.</>
