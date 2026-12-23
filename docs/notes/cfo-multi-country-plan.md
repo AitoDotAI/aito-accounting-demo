@@ -46,7 +46,7 @@ An e2e test pins that.
 | 3 | **Why this pair does not net to zero** | The intercompany differences grouped by country pair, each with its reason (timing, amount, rate date, type) and the lines behind it. It builds on ADR 0036's measured hybrid and #128's per-reference sums. | none: the schema is the app's own |
 | 4 | **FX versus volume** | Change in EUR = volume (the local-currency change at last month's rate) + FX (this month's local amount × the rate change). The split is exact, with the ECB rate and date named. | new: `split_fx`, generic arithmetic |
 | 5 | **Account mapping suggestions** (ADR 0037 §1) | `_predict` of the group account for each local account, with `$p` and `$why`; below a gate, a person decides. The gate is set by a pre-registered measurement. | none |
-| 6 | **One decision in euros** | One action, the KPI it moves, and its EUR value as a range. Example: "Clear the CH–SE intercompany differences before close: €X now blocks a clean elimination." The value is a sum of the lines behind the action. The range is weighted by each line's `$p` and comes from the lines, never from a guess. | uses 1–3 |
+| 6 | **One decision in euros** | One action, the KPI it moves, and its EUR value as a range. The lead example moves spend: "The DE entity's logistics spend is unusual this month (rows 1–2): €X above its own normal range. Review those lines." Here the value is the excess over the entity's own range. A second example concerns close hygiene: "Clear the CH–SE intercompany differences before close." Every value is a sum of the lines behind the action, weighted by their `$p` where Aito flagged them. It is never a guess. | uses 1–3, `seasonal_range` |
 
 Lower priority, and not in this plan: budget and cash.
 
