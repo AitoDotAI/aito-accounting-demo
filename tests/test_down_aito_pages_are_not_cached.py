@@ -177,3 +177,43 @@ def test_the_invoices_page_is_not_stored_when_its_predictions_failed(down, monke
     assert cache.get(key) is None
     # The routing rules came from searches that answered, so they may be stored.
     assert key not in down.written_keys
+
+
+class FailsForOneTenant(DownClient):
+    """Aito answers tenant B and fails tenant A, holding both requests in flight together."""
+
+    def __init__(self, failing: str, barrier: threading.Barrier):
+        super().__init__()
+        self.failing, self.barrier = failing, barrier
+
+    def _send(self, method, path, json=None, timeout=None):
+        self.barrier.wait(timeout=5)  # both requests are inside Aito calls at once
+        if self.failing in str((json or {}).get("where")):
+            raise AitoError(f"Aito returned 503 for {method} {path}")
+        return {"offset": 0, "total": 7, "hits": []}
+
+
+def test_overlapping_requests_keep_their_own_failures(down, monkeypatch):
+    # FastAPI runs each request in its own context: tenant A's failure must
+    # not stop tenant B's page from being stored, nor B's success let A's in.
+    from fastapi.testclient import TestClient
+
+    tenant_b = "CUST-0002"
+    # help_stats makes two searches per request: each round, both requests meet here.
+    monkeypatch.setattr(app_module, "v2_client", FailsForOneTenant(TENANT, threading.Barrier(2)))
+    monkeypatch.setattr(app_module, "_load_known_customers", lambda: {TENANT, tenant_b})
+    responses = {}
+
+    def visit(cid):
+        with TestClient(app_module.app) as http:
+            responses[cid] = http.get("/api/help/stats", params={"customer_id": cid}).status_code
+
+    threads = [threading.Thread(target=visit, args=(cid,)) for cid in (TENANT, tenant_b)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=20)
+
+    assert responses == {TENANT: 200, tenant_b: 200}
+    assert cache.get(app_module.page_cache_key("help_stats", TENANT)) is None
+    assert cache.get(app_module.page_cache_key("help_stats", tenant_b)) is not None
