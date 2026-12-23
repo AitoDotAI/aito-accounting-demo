@@ -93,3 +93,19 @@ test("a flagged line's ? opens its $why", async () => {
     await page.getByText("Why GL 4600?").waitFor({ timeout: 5000 });
   });
 });
+
+test("at 390 px the lines stack, with no sideways scroll and the badge inside the card", async () => {
+  await withLines(390, async (page) => {
+    const scroll = await linesCard(page).locator("table").evaluate((t) => {
+      const box = t.parentElement as HTMLElement;
+      return { scroll: box.scrollWidth, client: box.clientWidth };
+    });
+    assert.ok(scroll.scroll <= scroll.client, `the table scrolls sideways: ${scroll.scroll} > ${scroll.client}`);
+    const card = await linesCard(page).boundingBox();
+    const badge = await linesCard(page).locator("tbody").getByText("Would fix on its own").boundingBox();
+    assert.ok(card && badge, "card or badge not rendered");
+    assert.ok(badge.x + badge.width <= card.x + card.width, `badge ends at ${badge.x + badge.width}, card at ${card.x + card.width}`);
+    // Each value keeps its label when the header row is gone.
+    await linesCard(page).locator("tbody").getByText("Check", { exact: true }).first().waitFor({ timeout: 2000 });
+  });
+});

@@ -386,3 +386,16 @@ body{font-family:'IBM Plex Sans',sans-serif;background:var(--bg);color:var(--tex
    views to one class name. */
 .ui-spinner{display:inline-block;border:2px solid var(--border);border-top-color:var(--gold-mid);border-radius:50%;animation:ui-spin .7s linear infinite;flex-shrink:0;vertical-align:-1px}
 @keyframes ui-spin{to{transform:rotate(360deg)}}
+
+/* A table that stacks on a phone: each row becomes a block and each value
+   shows its own label, since the header row is hidden. Used by the lines
+   behind a driver on /cfo, whose flag titles need the width. !important
+   overrides the cells' inline padding and nowrap. */
+.stack-label{display:none}
+@media (max-width: 640px){
+  .stack-table thead{display:none}
+  .stack-table,.stack-table tbody,.stack-table tr,.stack-table td{display:block;width:100%}
+  .stack-table tr{padding:8px 0}
+  .stack-table td{padding:3px 16px !important;white-space:normal !important}
+  .stack-label{display:block;color:var(--text3);font-size:11px;font-family:'IBM Plex Sans',sans-serif}
+}

@@ -410,7 +410,7 @@ export default function CfoPage() {
                       about the account always go to a person. Hover a line for its reason.
                     </div>
                   </div>
-                  <div style={{ overflowX: "auto" }}><table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
+                  <div style={{ overflowX: "auto" }}><table className="stack-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
                     <thead><tr style={{ color: "var(--text3)", textAlign: "left", background: "var(--surface2)" }}>
                       <th style={{ padding: "6px 16px" }}>Invoice</th><th style={CELL}>Date</th>
                       {showVendor && <th style={CELL}>Vendor</th>}
@@ -419,11 +419,12 @@ export default function CfoPage() {
                     <tbody>
                       {lines.lines.map(({ line, flag, overridden, assistant }) => (
                         <tr key={line.invoice_id} style={{ borderTop: "1px solid var(--border2)" }}>
-                          <td style={{ ...MONO, padding: "6px 16px" }}>{line.invoice_id}</td>
-                          <td style={{ ...CELL, whiteSpace: "nowrap" }}>{line.invoice_date}</td>
-                          {showVendor && <td style={{ ...CELL, whiteSpace: "nowrap" }}>{line.vendor}</td>}
-                          <td style={{ ...MONO, ...CELL }}>{fmtAmount(line.amount)}</td>
+                          <td style={{ ...MONO, padding: "6px 16px" }}><span className="stack-label">Invoice</span>{line.invoice_id}</td>
+                          <td style={{ ...CELL, whiteSpace: "nowrap" }}><span className="stack-label">Date</span>{line.invoice_date}</td>
+                          {showVendor && <td style={{ ...CELL, whiteSpace: "nowrap" }}><span className="stack-label">Vendor</span>{line.vendor}</td>}
+                          <td style={{ ...MONO, ...CELL }}><span className="stack-label">Amount</span>{fmtAmount(line.amount)}</td>
                           <td style={CELL}>
+                            <span className="stack-label">Check</span>
                             {flag ? (
                               <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                                 {/* Wraps: the full title pushed the assistant column off the card. */}
@@ -437,6 +438,7 @@ export default function CfoPage() {
                             ) : <span style={{ color: "var(--text3)" }}>fits the pattern</span>}
                           </td>
                           <td style={{ ...CELL, paddingRight: 16 }}>
+                            {assistant && <span className="stack-label">Assistant</span>}
                             {assistant && (
                               <span className={MODE_BADGE[assistant.mode]} title={assistant.because} style={{ whiteSpace: "nowrap" }}>
                                 {MODE_LABELS[assistant.mode]}
