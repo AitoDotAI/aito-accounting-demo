@@ -10,6 +10,7 @@ import { useCustomer } from "@/lib/customer-context";
 import { useCustomerEffect } from "@/lib/use-customer-effect";
 import { apiFetch, fmtAmount } from "@/lib/api";
 import { glLabel } from "@/lib/gl-labels";
+import { relateExample } from "@/lib/cfo-relate-example";
 import type { AitoPanelConfig, WhyFactor } from "@/lib/types";
 
 // The CFO view (ADR 0033): the month's spend, where it is heading, why it
@@ -33,23 +34,23 @@ const PANEL: AitoPanelConfig = {
     'The euros are plain sums. Aito adds what a sum cannot: <code style="font-size:11px;color:var(--aito-accent)">_relate</code> ' +
     "says which vendors, accounts and cost centres are unusual in this month for this tenant, and " +
     '<code style="font-size:11px;color:var(--aito-accent)">$why</code> explains each flagged line.',
-  query: JSON.stringify(
-    {
-      from: "invoices",
-      where: { $on: [{ invoice_date: { $gte: "2026-03-01", $lt: "2026-04-01" } }, { customer_id: "CUST-0000", routed: true }] },
-      relate: ["vendor"],
-      select: ["related", "lift", "fs"],
-    },
-    null, 2,
-  ),
-  links: [{ label: "API reference: _relate", url: "https://aito.ai/docs/api/#post-api-v1-relate" }],
+  // Replaced per render with the month and tab on screen (panelFor).
+  query: "",
+  // The lift needs the v2 API (cfo_report.LIFT_NEEDS_V2), so the v2 reference.
+  links: [{ label: "API reference: relate", url: "https://aito.ai/docs/api/v2/query-types/#relate" }],
   flow_steps: [
     { n: 1, produces: "The month's spend", call: "Sum of the tenant's invoices (no Aito query)" },
     { n: 2, produces: "Where it is heading", call: "Seasonal-naive range from the tenant's history (no Aito query)" },
-    { n: 3, produces: "Unusual this month", call: "_relate WHERE $on [month, customer_id]" },
+    { n: 3, produces: "Unusual this month", call: "relate WHERE $on [month, the tenant's booked invoices]" },
     { n: 4, produces: "Flags and $why per line", call: "_predict gl_code / approver per line" },
   ],
 };
+
+/** The panel with the example query for the month and tab on screen. */
+function panelFor(month: string | null, field: string): AitoPanelConfig {
+  // Before the report loads, an example month: the demo script's.
+  return { ...PANEL, query: JSON.stringify(relateExample(month ?? "2025-12", field), null, 2) };
+}
 
 type DriverField = "account_group" | "gl_code" | "vendor" | "cost_centre";
 const FIELD_LABELS: Record<DriverField, string> = {
@@ -440,7 +441,7 @@ export default function CfoPage() {
           )}
         </div>
       </div>
-      <AitoPanel config={PANEL} />
+      <AitoPanel config={panelFor(report?.month ?? null, field)} />
     </>
   );
 }
