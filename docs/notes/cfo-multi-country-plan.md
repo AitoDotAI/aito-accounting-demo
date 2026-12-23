@@ -2,8 +2,8 @@
 
 **Status:** Antti said yes to the four decisions below on 23.12.2026, in
 chat (relayed by the CRO session). In the same exchange he asked for the
-revenue side as well as the expense side; that is folded in below, and it
-adds two decisions of his (5 and 6). No code until those two are made.
+revenue side as well as the expense side; that is folded in below, and he
+said yes to the two decisions it added (5 and 6) the same day.
 **Internal, synthetic data only.** No customer or prospect names or
 figures appear in the repo, the page or the demo.
 
@@ -81,25 +81,44 @@ The revenue side changes none of these. Decision 2 values flagged lines,
 though, and a revenue shortfall has no lines to flag: it is money that did
 not arrive. So it needs a valuation of its own, which is decision 5.
 
-## Still to decide (Antti)
+Decisions 5 and 6, also on 23.12.2026 (relayed by the CRO session):
 
-5. **How the card values a revenue action.** A proposal: the shortfall is
-   the entity's revenue line against its own `seasonal_range`, with the
-   point at (range point − actual) and the range from (range low end −
-   actual) to (range point − actual). Also: is the card's euro figure
-   revenue, or margin (the shortfall × the entity's gross margin)? This is
-   prediction semantics, so it is his call.
-6. **A revenue dimension in the fixture.** Either add a product line or
-   customer segment to the generated sales invoices (its assumptions
-   listed in the model), or keep buyer-level revenue only. Without it,
-   row 2b and the revenue card speak of buyers, not lines of business.
+5. **How the card values a revenue action:** the shortfall is the
+   entity's revenue line against its own `seasonal_range`. The point is
+   (range point − actual), and the range runs from (range low end −
+   actual) to that point. The card shows it as **margin**, not revenue:
+   the shortfall × the line's gross margin rate.
+6. **A revenue dimension in the fixture:** a product line field is added
+   to the generated sales invoices. It is synthetic, and its assumptions
+   are listed in the model, as `SHARED_SERVICES` is.
+
+### The cost basis behind margin per product line
+
+The generator has no cost per product line yet: an entity's materials are
+expensed per month as a whole (`inventory.materials_expensed`, ADR 0035).
+The plan produces it the way a company with standard costing would:
+
+- Each product line gets a standard materials cost ratio, listed in the
+  model as an assumption.
+- Each month's materials expense is split across the lines in proportion
+  to (line sales × its standard ratio), to the cent, so the lines sum
+  exactly to the month's existing materials expense.
+- A line's gross margin rate is (line sales − line materials used) / line
+  sales over the trailing twelve months, and that rate values the
+  shortfall on the card.
+- An entity with no materials (a service business) has no materials to
+  split. Its card shows the line's contribution after its share of
+  payroll, and it says which basis it used.
+- The product line draws from its own random stream, so every existing
+  row, total and the single-company margin card stay identical. A test
+  checks this by hash.
 
 ## Order and dates
 
-1. Antti's OK on the plan: given 23.12 for decisions 1–4; decisions 5
-   and 6 before work starts on Mon 4.1.
-2. If decision 6 adds a revenue dimension: the generator change and its
-   tests, about one day.
+1. Antti's OK on the plan: given 23.12 for all six decisions.
+2. The product line field, the cost basis per line and their tests,
+   including the hash check that nothing existing changed: about two days
+   (one for the field, one for the cost basis).
 3. Drivers on both sides and the per-entity unusual costs and revenue
    (rows 1, 2a, 2b): about three days (was two).
 4. Pair differences and FX versus volume on both sides (rows 3–4): about
@@ -107,9 +126,9 @@ not arrive. So it needs a valuation of its own, which is decision 5.
 5. Mapping measurement on expense and revenue accounts, then its screen
    (row 5), and the decision card with a cost and a revenue example
    (row 6): about five days (was four).
-6. In all about 12.5 working days (was 9). From Mon 4.1, with Tue 6.1 a
-   holiday, that ends around Thu 21.1, so **usable by Fri 29.1 still
-   holds**, with about six working days of margin. The single-company
+6. In all about 13.5 working days (was 9). From Mon 4.1, with Tue 6.1 a
+   holiday, that ends around Fri 22.1, so **usable by Fri 29.1 still
+   holds**, with about five working days of margin. The single-company
    `/cfo` workshop on 20.1 falls inside that window and takes priority.
    Each step is its own PR, test-first, with the adversary pass.
 
