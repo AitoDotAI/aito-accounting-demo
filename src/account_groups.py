@@ -1,6 +1,7 @@
 """The CFO's first cut of spend: account groups above the individual accounts (ADR 0033).
 
-The fixture's purchase accounts on the cost lines a P&L reports. These are
+The fixture's purchase accounts (the demo's own account codes, not a
+national chart) on the cost lines a P&L reports. These are
 the same lines ADR 0034 maps them to for the generated books, so the spend
 view and the books agree. Capex (1600) is not spend and has no group here.
 """

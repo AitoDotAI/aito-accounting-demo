@@ -214,3 +214,16 @@ def test_the_lines_behind_an_account_group_can_be_opened(monkeypatch):
     result = driver_lines(FakeClient(history()), TENANT, "2026-03", "account_group", "External services")
 
     assert result["lines"] and all(x["line"]["gl_code"] in ("4600", "5400") for x in result["lines"])
+
+
+def test_capex_stays_out_of_the_account_groups_and_the_groups_still_sum_to_the_change():
+    rows = history() + [{"invoice_id": "INV-CAPEX", "customer_id": TENANT, "vendor": "Konepaja Oy",
+                         "category": "equipment", "cost_centre": "CC-100", "gl_code": "1600",
+                         "amount": 40000.0, "invoice_date": "2026-03-20"}]
+
+    report = build_report(FakeClient(rows), TENANT, "2026-03")
+
+    groups = report["drivers"]["account_group"]["rows"]
+    assert report["spend"]["capex"] == 40000.0
+    assert all(r["key"] is not None for r in groups)
+    assert round(sum(r["change"] for r in groups), 2) == report["spend"]["previous_month"]["change"]
