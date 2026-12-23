@@ -46,7 +46,9 @@ EXPECTED = {"purchases": 2376, "unreferenced": 704, "ic_pairs": 3907}
 # prefix of a shuffled list that fits the free image's 10,000 rows.
 RULE_ERRORS_SEED = 20261223
 ROW_CAP = 10_000
-RULE_ERRORS_EXPECTED = None   # set by the draw amendment, before any scoring
+# The draw amendment (2026-12-23, before any scoring): GRP-Itä, GRP-Niemi,
+# GRP-Lumi, GRP-Kotka, GRP-Vantaa, GRP-Aalto.
+RULE_ERRORS_EXPECTED = {"purchases": 2184, "unreferenced": 673, "ic_pairs": 9490}
 MIN_WRONG_PROPOSALS = 10
 
 

@@ -44,6 +44,19 @@ It asks:
     pair-count distribution of the drawn groups beside all 16.
 - **Expected counts (stop rule):** set by the draw amendment. Any later
   difference stops the run.
+- **Draw amendment, 2026-12-23, after the draw and before any scoring.**
+  - **Drawn:** the seed gives GRP-Itä, GRP-Niemi, GRP-Lumi, GRP-Kotka,
+    GRP-Vantaa and GRP-Aalto: six of the 16 groups.
+  - **Expected counts:** 2,184 purchases, of which 673 are unreferenced,
+    and 9,490 `ic_pairs` rows.
+  - **Training pairs per group:** the drawn groups have 958, 1,216,
+    1,240, 1,551, 1,810 and 2,715. All 16 have 958 to 3,535 (median
+    1,555).
+  - **A stated limit:** the prefix rule stops at the first group that
+    does not fit, so a large group is more likely to end the draw than to
+    enter it. None of the three largest groups (2,794 to 3,535 pairs) is
+    in the draw. The result therefore speaks for groups of up to about
+    2,700 training pairs, and the result note says so.
 - **Truth:** `true_reference`, as in #124. Train and test are disjoint by
   construction, also as in #124.
 
