@@ -14,6 +14,11 @@ The engine must be on loopback (the script refuses any other URL), and only
     uv run python scripts/measure_ic_hybrid_fixture.py
     docker stop <the container id>
 
+With `--shared-services` it runs the second pre-registration
+(docs/notes/ic-hybrid-rule-errors-preregistration.md): the fixture from
+`data/generate_groups.py --shared-services`, on the seven groups fixed
+there. `--counts-only` checks the stop rule and exits without an engine.
+
 Internal, synthetic data only.
 """
 
@@ -37,6 +42,12 @@ DATA = Path(__file__).resolve().parent.parent / "data"
 BOOKS = DATA / "books"
 # The stop rule: these are the counts #97 reported. Any difference stops the run.
 EXPECTED = {"purchases": 2376, "unreferenced": 704, "ic_pairs": 3907}
+# The second pre-registration: the seven groups with the fewest training
+# pairs, fixed by size alone so the table fits the free image's 10,000 rows.
+RULE_ERRORS_GROUPS = ["GRP-Vantaa", "GRP-Suomi", "GRP-Tornio", "GRP-Lumi", "GRP-Aalto",
+                      "GRP-Ilmarinen", "GRP-Kotka"]
+RULE_ERRORS_EXPECTED = {"purchases": 2088, "unreferenced": 655, "ic_pairs": 8838}
+MIN_WRONG_PROPOSALS = 10
 # As src/books_schema.py on #99, created as a collection the way #99 loads it.
 IC_PAIRS_COLUMNS = {"amount_diff": {"type": "String"}, "lag": {"type": "String"},
                     "same_kind": {"type": "String"}, "name_overlap": {"type": "String"},
@@ -72,14 +83,27 @@ def load(name: str) -> list[dict]:
     return json.load(open(BOOKS / f"{name}.json"))
 
 
-def main() -> int:
+def main(argv: list[str]) -> int:
+    rule_errors = "--shared-services" in argv
     groups, sales, purchases, pairs = (load(n) for n in ("groups", "intercompany_sales",
                                                          "intercompany_purchases", "ic_pairs"))
     names = {c["customer_id"]: c["name"] for c in json.load(open(DATA / "customers.json"))}
+    expected = EXPECTED
+    if rule_errors:
+        from data.groups_model import ic_pairs_table
+        groups = [g for g in groups if g["group_id"] in RULE_ERRORS_GROUPS]
+        sales = [s for s in sales if s["group_id"] in RULE_ERRORS_GROUPS]
+        purchases = [p for p in purchases if p["group_id"] in RULE_ERRORS_GROUPS]
+        # The app's training table, built from the subset's own referenced lines.
+        pairs = ic_pairs_table(sales, purchases, names)
+        expected = RULE_ERRORS_EXPECTED
     counts = {"purchases": len(purchases), "unreferenced": sum(1 for p in purchases if not p["ic_reference"]),
               "ic_pairs": len(pairs)}
-    if counts != EXPECTED:
-        sys.exit(f"STOP: counts {counts} differ from the pre-registered {EXPECTED}; amend before scoring")
+    if counts != expected:
+        sys.exit(f"STOP: counts {counts} differ from the pre-registered {expected}; amend before scoring")
+    if "--counts-only" in argv:
+        print(f"counts match the pre-registration: {counts}")
+        return 0
 
     refuse_non_loopback(ENGINE)
     wait_for(ENGINE)
@@ -124,9 +148,18 @@ def main() -> int:
         "reading": ("safe on the demo's data" if not let_through or low >= 0.95
                     else "NOT safe: the gate let wrong pairs through (listed); wording back to Antti"),
     }
+    if rule_errors:
+        held = len(wrong_proposals) - len(let_through)
+        held_low = wilson(held, len(wrong_proposals))[0]
+        report["held_back_share"] = {"held": held, "of": len(wrong_proposals),
+                                     "wilson95": wilson(held, len(wrong_proposals))}
+        report["reading_held_back"] = (
+            "inconclusive: fewer than 10 wrong proposals" if len(wrong_proposals) < MIN_WRONG_PROPOSALS
+            else "the gate holds back the rule's errors on this fixture" if not let_through or held_low >= 0.90
+            else "NOT shown: the gate let wrong proposals through (listed); wording back to Antti")
     print(json.dumps(report, indent=1, ensure_ascii=False))
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))
