@@ -1,4 +1,5 @@
-// What /cfo shows when the lines behind a driver cannot be loaded.
+// What /cfo shows when the lines behind a driver cannot be loaded, and what
+// its notes promise about the rows on screen.
 //
 // The page dropped the failure: "Checking lines…" appeared, then the card
 // vanished, and the presenter could not tell a failure from "no lines".
@@ -65,4 +66,28 @@ test("the backend's own error answer names the driver and its reason", async () 
   assert.ok(text.includes("Lines behind Uusi Toimittaja Oy"));
   assert.ok(text.includes("Aito is not reachable"));
   assert.ok(!text.includes("undefined"), "a field of the error answer was rendered as a report");
+});
+
+test("the drivers note describes only the rows that are there", async () => {
+  // One driver and no "all others" row: the note must not promise one.
+  const server = serveOut().listen(0);
+  const port = (server.address() as { port: number }).port;
+  const browser = await chromium.launch({ executablePath: chromiumPath() });
+  try {
+    const page = await browser.newPage();
+    await page.route("**/api/**", async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      const body = path === "/api/cfo/report" ? REPORT
+        : path === "/api/cfo/margin" ? { available: false, reason: "needs step-2 data" }
+        : path === "/api/customers" ? { customers: [] } : {};
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    });
+    await page.goto(`http://localhost:${port}/cfo/?customer_id=CUST-0001`);
+    await page.getByText("Uusi Toimittaja Oy").waitFor({ timeout: 10000 });
+    const text = await page.innerText("body");
+
+    assert.ok(text.includes("All are shown."), "no 'All are shown.' with no others row");
+    assert.ok(!text.includes("summed in one row"));
+    assert.ok(!text.includes("Revenue, margin"), "the spend note denies the margin card below it");
+  } finally { await browser.close(); server.close(); }
 });
