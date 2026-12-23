@@ -571,12 +571,16 @@ take either client unchanged.
 
 ### v2 gotchas that cost real time
 
-- **A `where` on a field that does not exist is not an error.** Measured
-  2026-12-23 on the public v2.12.0 and v2.13.3 images
-  (`scripts/probe_missing_table.py`): it answers **200 with zero hits**, so a
-  renamed field silently empties the result. A missing *table* is a **404**
-  with body `{"kind": "error", "data": {"code": "not_found", ...}}`; match
-  that code, not the status alone, to tell "not loaded" from a failure.
+- **A `where` on a field that does not exist: a warning on a collection, a
+  400 on a strict table.** Measured 2026-12-23 on the public v2.12.0 and
+  v2.13.3 images (`scripts/probe_missing_table.py`). On a **collection** it
+  answers **200** with a `warnings` entry, code `where.unknown_field`, naming
+  the field; a search returns no hits, and a `_predict` still returns hits,
+  so read `warnings` (`AitoV2Client` logs every one). A strict
+  **`type: table`** refuses it with **400** `request.invalid`. A missing
+  *table* is a **404** with body `{"kind": "error", "data": {"code":
+  "not_found", ...}}`; match that code, not the status alone, to tell "not
+  loaded" from a failure.
 
 - **`select: ["feature"]` used to 400.** As of rev `38a234a6` (2026-08-31)
   `feature` and `field` are accepted as v1 compat aliases on any ranked-value

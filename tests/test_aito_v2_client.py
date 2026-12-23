@@ -253,3 +253,41 @@ class TestRecommendDropIn:
         client = _CannedQueryClient({"hits": [{"$p": 0.5, "$value": "ART-1"}]})
         out = client.recommend("t", {}, "article_id", goal={"clicked": True})
         assert out["hits"][0]["feature"] == "ART-1"
+
+
+class TestWarningsAreLogged:
+    """A v2 answer can carry non-fatal `warnings`. The one that matters most:
+    a `where` naming a field no row has answers 200 with `where.unknown_field`
+    (measured on v2.12.0 and v2.13.3, scripts/probe_missing_table.py), so a
+    renamed field would otherwise go unnoticed in our own code."""
+
+    WARNING = {"code": "where.unknown_field", "severity": "warning", "field": "no_such_field",
+               "message": "where references 'no_such_field', which is not a declared column on this collection"}
+
+    def _client_answering(self, body):
+        import httpx
+        client = AitoV2Client("http://127.0.0.1:19851", api_key="test")
+        client._client = httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(200, json=body)))
+        return client
+
+    def test_an_unknown_field_warning_is_logged_with_the_query_path_and_field(self, caplog):
+        client = self._client_answering({"offset": 0, "total": 0, "hits": [], "warnings": [self.WARNING]})
+
+        with caplog.at_level("WARNING", logger="src.aito_v2_client"):
+            client.search("invoices", {"no_such_field": "A"})
+
+        assert any("where.unknown_field" in r.message and "no_such_field" in r.message and "/_query" in r.message
+                   for r in caplog.records)
+
+    def test_the_answer_still_carries_its_warnings_for_the_caller(self):
+        client = self._client_answering({"offset": 0, "total": 0, "hits": [], "warnings": [self.WARNING]})
+
+        assert client.search("invoices", {"no_such_field": "A"})["warnings"] == [self.WARNING]
+
+    def test_an_answer_without_warnings_logs_nothing(self, caplog):
+        client = self._client_answering({"offset": 0, "total": 1, "hits": [{"a": 1}]})
+
+        with caplog.at_level("WARNING", logger="src.aito_v2_client"):
+            client.search("invoices", {"a": 1})
+
+        assert not caplog.records
