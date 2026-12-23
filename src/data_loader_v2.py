@@ -26,7 +26,8 @@ import sys
 
 from src.aito_v2_client import AitoV2Client, AitoV2Error
 from src.config import load_config
-from src.data_loader import SCHEMAS, load_fixture
+from src.books_schema import BOOKS_ORDER, BOOKS_SCHEMAS, for_aito
+from src.data_loader import DATA_DIR, SCHEMAS, load_fixture
 
 # Parent-first: a collection's `link` targets must already exist when it
 # is created, so linked-to tables come earlier in the list.
@@ -51,6 +52,30 @@ FIXTURE_TABLES = {
 }
 
 
+def build_order(tables: list[str], books: bool = False) -> list[str]:
+    """The tables to build, parent-first. The step-2 books tables (ADR
+    0034-0036) only when asked for: a default rebuild must not need
+    data/books/ to exist."""
+    order = [t for t in CREATE_ORDER if t in tables]
+    if books:
+        order += BOOKS_ORDER
+    return order
+
+
+def schema_for(name: str) -> dict:
+    return BOOKS_SCHEMAS[name] if name in BOOKS_SCHEMAS else SCHEMAS[name]
+
+
+def load_books_rows(name: str) -> list[dict]:
+    path = DATA_DIR / "books" / f"{name}.json"
+    if not path.exists():
+        raise FileNotFoundError(f"{path} not found: run data/generate_books.py, then "
+                                "data/generate_groups.py, before building the books tables")
+    import json
+    with open(path) as f:
+        return for_aito(name, json.load(f))
+
+
 def drop_existing(client: AitoV2Client, names: list[str]) -> None:
     """Drop collections/legacy tables, child-first, best-effort.
 
@@ -69,7 +94,7 @@ def drop_existing(client: AitoV2Client, names: list[str]) -> None:
 def create_collections(client: AitoV2Client, names: list[str]) -> None:
     """Create each table as a v2 collection from the shared schema."""
     for name in names:
-        columns = SCHEMAS[name]["columns"]
+        columns = schema_for(name)["columns"]
         client.create_collection(name, columns)
         print(f"  created collection '{name}'")
 
@@ -80,6 +105,11 @@ def load_collections(
     """Load fixtures into the collections. Returns total rows inserted."""
     total = 0
     for name in names:
+        if name in BOOKS_SCHEMAS:
+            inserted = client.insert_batch(name, load_books_rows(name))
+            total += inserted
+            print(f"  loaded {inserted} rows into '{name}'")
+            continue
         if name not in FIXTURE_TABLES:
             continue
         rows = load_fixture(name)
@@ -99,7 +129,7 @@ def optimize_collections(client: AitoV2Client, names: list[str]) -> None:
     `$patterns` are unaffected, but the demo's prediction paths need it.
     """
     for name in names:
-        if name not in FIXTURE_TABLES:
+        if name not in FIXTURE_TABLES and name not in BOOKS_SCHEMAS:
             continue
         client.optimize(name)
         print(f"  optimized '{name}'")
@@ -111,9 +141,10 @@ def build(
     *,
     customer: str | None = None,
     reset: bool = False,
+    books: bool = False,
 ) -> None:
     """Create and load the requested collections in dependency order."""
-    order = [t for t in CREATE_ORDER if t in tables]
+    order = build_order(tables, books)
     if reset:
         print("Dropping existing tables/collections in the env...")
         drop_existing(client, order)
@@ -141,20 +172,24 @@ def main() -> None:
     parser.add_argument("--only", help="comma-separated subset of tables to build")
     parser.add_argument("--customer", help="filter invoices to one customer_id (fast slice)")
     parser.add_argument("--reset", action="store_true", help="drop existing tables first")
+    parser.add_argument("--books", action="store_true",
+                        help="also build the step-2 tables from data/books/ (ADR 0034-0036)")
     args = parser.parse_args()
 
     config = load_config()
     client = AitoV2Client(config.aito_api_url, config.aito_api_key, env=args.env)
 
     tables = args.only.split(",") if args.only else list(CREATE_ORDER)
-    unknown = [t for t in tables if t not in SCHEMAS]
+    unknown = [t for t in tables if t not in SCHEMAS and t not in BOOKS_SCHEMAS]
     if unknown:
         print(f"Unknown tables: {unknown}. Known: {sorted(SCHEMAS)}", file=sys.stderr)
         sys.exit(1)
 
     scope = f" (invoices → {args.customer})" if args.customer else ""
     print(f"Building {tables} as collections in '{args.env}'{scope}")
-    build(client, tables, customer=args.customer, reset=args.reset)
+    books = args.books or any(t in BOOKS_SCHEMAS for t in tables)
+    build(client, [t for t in tables if t not in BOOKS_SCHEMAS], customer=args.customer, reset=args.reset,
+          books=books)
 
 
 if __name__ == "__main__":
