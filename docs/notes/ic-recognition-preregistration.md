@@ -284,8 +284,11 @@ unchanged:
 - **12 groups,** shaped as #110's, each with its own generated names,
   registration numbers and amounts, drawn per group from the same
   ASSUMPTIONS.
-- **Aito's history** is all 12 groups' history months. That is an
-  accounting firm's book of client groups.
+- **Aito's history** is all 12 groups' history months: an accounting
+  firm's book of client groups. **This is an assumption, not a given.**
+  Pooling several clients' books in one model is a data-governance choice
+  that a real deployment makes, or refuses, per client. The demo states it
+  wherever a pooled result is shown.
 - **The rules** use each group's own register. Candidates for matching
   come only from the same group.
 - **Row counts** stay under the free image's caps (10,000 rows per table):
@@ -305,6 +308,11 @@ unchanged:
 Holm runs over these six. Recognition stays secondary.
 
 **Declared descriptive in advance, whatever the result:**
+- **T, tenant-isolated:** the same arm, but each group's test lines are
+  predicted from that group's own history only. That means one collection
+  per group, not a `customer_id` condition, because a condition is
+  evidence, not a boundary (ADR 0012). Reported next to pooled T, per
+  entity and condition, so the demo can say what isolation costs;
 - M restricted to the judgement cases (unreferenced and partial, or
   type-mismatched purchases), about 25-50 in all;
 - every result split by planted process;
