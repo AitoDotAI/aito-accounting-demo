@@ -294,7 +294,10 @@ def walk(http: httpx.Client, customers: tuple[str, ...]) -> list[Outcome]:
             headline = customer in (None, customers[0])
             started = time.monotonic()
             try:
-                response = http.get(step.path, params=params)
+                # Its own connection: after a 500 the server may drop a
+                # keep-alive connection, and the next step would fail on it
+                # without ever reaching the server.
+                response = http.get(step.path, params=params, headers={"Connection": "close"})
                 response.raise_for_status()
                 body = response.json()
                 if isinstance(body, dict) and body.get("error"):

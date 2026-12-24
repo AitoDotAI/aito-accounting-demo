@@ -104,3 +104,21 @@ def test_an_evaluation_that_failed_in_aito_fails_but_too_little_data_does_not():
 
     assert result[("quality/evaluations", HEADLINE)] == "FAIL"
     assert result[("quality/evaluations", SMALL)] == "ok"
+
+
+def test_every_step_asks_for_its_own_connection():
+    # On the v2.14.2 dry run (24.12) the step after a 500 failed with
+    # "connection reset": it reused a keep-alive connection the server had
+    # dropped, and never reached the server. One step's failure must not
+    # become the next one's.
+    headers = []
+
+    def handler(request: httpx.Request):
+        headers.append(request.headers.get("connection"))
+        return httpx.Response(200, json=GOOD[request.url.path])
+
+    http = httpx.Client(base_url="http://app", transport=httpx.MockTransport(handler))
+
+    vd.walk(http, (HEADLINE, SMALL))
+
+    assert headers and set(headers) == {"close"}
