@@ -39,7 +39,9 @@ from src.invoice_service import predict_invoice  # noqa: E402
 from src.matching_service import match_all  # noqa: E402
 from src.rulemining_service import mine_rules  # noqa: E402
 from src.anomaly_service import scan_all  # noqa: E402
+from src.aito_failures import watching_aito  # noqa: E402
 from src.quality_service import (  # noqa: E402
+    compute_evaluations_matrix,
     compute_prediction_quality,
     compute_rule_performance,
     get_quality_overview,
@@ -194,6 +196,11 @@ EMPTY_QUALITY_OVERVIEW = {
 }
 
 
+# The Quality -> Evaluations table. `scoped` as in the app's cache key: only
+# tables measured on the tenant's own candidates are ever stored under it.
+EVALUATIONS = "quality_evaluations_scoped"
+
+
 def precompute_one_customer(
     client: AitoClient,
     customer_id: str,
@@ -262,6 +269,16 @@ def precompute_one_customer(
                 customer_id, "prediction_accuracy",
                 precompute_prediction_accuracy(client, customer_id),
             )
+            # The same tenants as prediction_accuracy, the other _evaluate view.
+            # Where it is skipped nothing is written, so the page stays live
+            # rather than serving an empty table.
+            with watching_aito() as failures:
+                evaluations = compute_evaluations_matrix(client, customer_id=customer_id)
+            if failures:
+                # Served for days, so a transient error row must not be stored.
+                print(f"  {customer_id}/{EVALUATIONS}: not stored, {len(failures)} Aito call(s) failed")
+            else:
+                sizes[EVALUATIONS] = save(customer_id, EVALUATIONS, evaluations)
         # Outside the skip on purpose. Rule performance searches and mines
         # rules; it never calls _evaluate, so the reason for skipping does
         # not apply. It used to share the skip, which served an empty Rules
