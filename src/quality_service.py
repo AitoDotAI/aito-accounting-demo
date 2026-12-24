@@ -590,6 +590,23 @@ def compute_evaluations_matrix(client: AitoClient, customer_id: str) -> dict:
     ]
 
     def evaluate_one(t: dict) -> dict:
+        # A tenant with no rows in the test table has nothing to measure.
+        # `_evaluate` would answer 400 ("the test selection matched no
+        # rows"), which reads as an Aito failure and keeps the page out of
+        # the cache; one count says it plainly instead. A response without
+        # a `total` cannot tell, so the task is evaluated as before.
+        source = t["test_source"]
+        try:
+            test_rows = client.search(source["from"], source["where"], limit=0).get("total")
+        except AitoError as exc:
+            return {**t, "error": public_demo.error_text(exc),
+                    "accuracy": 0, "baseAccuracy": 0,
+                    "accuracyGain": 0, "testSamples": 0, "geomMeanP": 0}
+        if test_rows == 0:
+            return {**t, "too_little_data": True,
+                    "error": f"too little data to evaluate: no test rows in {source['from']} for this tenant",
+                    "accuracy": 0, "baseAccuracy": 0,
+                    "accuracyGain": 0, "testSamples": 0, "geomMeanP": 0}
         try:
             r = client.evaluate({
                 "testSource": t["test_source"],

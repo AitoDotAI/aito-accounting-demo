@@ -16,12 +16,22 @@ MEASURED = {"accuracy": 0.8, "baseAccuracy": 0.5, "accuracyGain": 0.3,
 
 
 class FakeEvaluate:
-    """Answers each task's `_evaluate` by the table it evaluates."""
+    """Answers each task's `_evaluate` by the table it evaluates.
 
-    def __init__(self, by_table: dict):
+    `test_rows` gives how many test rows a table holds for the tenant (30
+    unless stated); `evaluated` records the tables `_evaluate` was run on.
+    """
+
+    def __init__(self, by_table: dict, test_rows: dict | None = None):
         self.by_table = by_table
+        self.test_rows = test_rows or {}
+        self.evaluated = []
+
+    def search(self, table, where, limit=10):
+        return {"offset": 0, "total": self.test_rows.get(table, 30), "hits": []}
 
     def evaluate(self, body):
+        self.evaluated.append(body["evaluate"]["from"])
         answer = self.by_table[body["evaluate"]["from"]]
         if isinstance(answer, Exception):
             raise answer
@@ -78,3 +88,26 @@ def test_a_task_with_too_little_data_is_flagged_so_the_page_can_show_it_as_infor
     assert result["Bank-txn match"]["too_little_data"] is True
     assert "too_little_data" not in result["Help click"]   # a failure stays an error
     assert "too_little_data" not in result["GL code"]
+
+
+def test_a_task_with_no_test_rows_is_too_little_data_and_evaluate_is_not_run():
+    # The 32-invoice tenant had no help impressions: `_evaluate` answered 400
+    # "the test selection matched no rows", the row showed red, and the page
+    # was never cached because an Aito call had failed (dry run, 24.12).
+    client = FakeEvaluate({"invoices": MEASURED, "bank_transactions": MEASURED,
+                           "help_impressions": MEASURED}, test_rows={"help_impressions": 0})
+
+    result = {r["task"]: r for r in compute_evaluations_matrix(client, "CUST-0063")["evaluations"]}
+
+    assert result["Help click"]["too_little_data"] is True
+    assert "no test rows" in result["Help click"]["error"]
+    assert "help_impressions" not in client.evaluated
+    assert "too_little_data" not in result["GL code"]
+
+
+def test_a_400_for_another_reason_stays_an_error():
+    failed = AitoError("Aito returned 400 for POST /_evaluate: unknown field 'page'")
+
+    result = rows({"invoices": MEASURED, "bank_transactions": MEASURED, "help_impressions": failed})
+
+    assert result["Help click"]["error"] and "too_little_data" not in result["Help click"]
