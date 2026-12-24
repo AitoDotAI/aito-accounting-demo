@@ -116,6 +116,9 @@ def test_the_live_table_carries_its_version():
     from src.quality_service import EVALUATIONS_VERSION, compute_evaluations_matrix
 
     class Answers:
+        def search(self, table, where, limit=10):
+            return {"total": 10, "hits": []}
+
         def evaluate(self, body):
             return {"accuracy": 0.5, "baseAccuracy": 0.4, "accuracyGain": 0.1,
                     "testSamples": 10, "geomMeanP": 0.3, "meanRank": 1.1}
