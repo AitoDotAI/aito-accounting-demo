@@ -313,16 +313,33 @@ def delete_table(client: AitoClient, table_name: str) -> None:
             raise
 
 
+def preflight(client: AitoClient) -> str:
+    """Can this instance be loaded? "ready" (it has tables), "empty", or exit.
+
+    The probe reads `customers`, the first table the loader creates. On a
+    fresh engine that table does not exist yet and Aito answers 400 ("no
+    such table 'customers': this database lists no tables", v2.14.2): the
+    engine answered and accepted the key, so it can be loaded. No answer,
+    a refused key (401/403) or a server error stops the load.
+    """
+    try:
+        client._request("POST", "/_search", json={"from": "customers", "limit": 1})
+        return "ready"
+    except AitoError as exc:
+        if exc.status_code == 400:
+            return "empty"
+        print(f"Error: cannot load Aito: {exc}")
+        sys.exit(1)
+
+
 def run(reset: bool = False) -> None:
     """Main entry point for the data loader."""
     config = load_config()
     client = AitoClient(config)
 
-    if not client.check_connectivity():
-        print(f"Error: Cannot connect to Aito at {config.aito_api_url}")
-        sys.exit(1)
-
-    print(f"Connected to Aito at {config.aito_api_url}")
+    state = preflight(client)
+    print(f"Connected to Aito at {config.aito_api_url}"
+          + (" (no tables yet)" if state == "empty" else ""))
 
     if reset:
         print("\nResetting — deleting existing tables...")
