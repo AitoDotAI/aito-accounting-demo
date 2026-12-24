@@ -609,8 +609,9 @@ def compute_evaluations_matrix(client: AitoClient, customer_id: str) -> dict:
         # response leaves out is shown as 0, as before.
         uncomputed = [m for m in REPORTED_METRICS if m in r and r[m] is None]
         if uncomputed:
-            return {**t, "error": (f"too little data to evaluate: Aito could not compute "
-                                   f"{', '.join(uncomputed)} from {r.get('testSamples') or 0} test rows"),
+            return {**t, "too_little_data": True,
+                    "error": (f"too little data to evaluate: Aito could not compute "
+                              f"{', '.join(uncomputed)} from {r.get('testSamples') or 0} test rows"),
                     "accuracy": 0, "baseAccuracy": 0,
                     "accuracyGain": 0, "testSamples": r.get("testSamples") or 0, "geomMeanP": 0}
         return {
