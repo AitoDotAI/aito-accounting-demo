@@ -1449,6 +1449,10 @@ def quality_evaluations(customer_id: str = Query(...)):
     """Run Aito _evaluate on every prediction task (parallel)."""
     if not customer_id:
         raise HTTPException(status_code=400, detail="customer_id is required")
+    # Precomputed for the tenants whose _evaluate views are (data/precompute_predictions.py).
+    pre = precomputed.load(customer_id, "quality_evaluations_scoped")
+    if pre is not None:
+        return pre
     # `scoped`: see quality_evaluate -- pre-fix entries are never read.
     cache_key = page_cache_key("evaluations:scoped", customer_id)
     cached = cache.get(cache_key)
