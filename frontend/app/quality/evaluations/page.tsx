@@ -8,6 +8,7 @@ import ErrorState from "@/components/shell/ErrorState";
 import { useCustomer } from "@/lib/customer-context";
 import { useCustomerEffect } from "@/lib/use-customer-effect";
 import { apiFetch } from "@/lib/api";
+import { evaluationRowState } from "@/lib/evaluation-row";
 import type { AitoPanelConfig } from "@/lib/types";
 
 const PANEL: AitoPanelConfig = {
@@ -62,6 +63,7 @@ interface Evaluation {
   geomMeanP: number;
   meanRank?: number;
   error?: string;
+  too_little_data?: boolean;
 }
 
 interface EvaluationsResponse {
@@ -159,30 +161,35 @@ export default function EvaluationsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.evaluations.map((e) => (
-                    <tr key={e.task}>
-                      <td>
-                        <div style={{ fontWeight: 600 }}>{e.task}</div>
-                        <div style={{ fontSize: 11, color: "var(--text3)", marginTop: 2 }}>{e.context}</div>
-                      </td>
-                      <td className="mono" style={{ fontSize: 11, color: "var(--gold-dark)" }}>{e.operator}</td>
-                      {e.error ? (
-                        <td colSpan={5} style={{ color: "var(--red)", fontSize: 11 }}>error: {e.error}</td>
-                      ) : (
-                        <>
-                          <td className="mono" style={{ textAlign: "right", fontWeight: 600 }}>{e.accuracy}%</td>
-                          <td className="mono" style={{ textAlign: "right", color: "var(--text3)" }}>{e.baseAccuracy}%</td>
-                          <td className="mono" style={{ textAlign: "right" }}>
-                            <span className={`badge ${badgeClass(e.accuracyGain)}`}>
-                              {e.accuracyGain >= 0 ? "+" : ""}{e.accuracyGain}pp
-                            </span>
+                  {data.evaluations.map((e) => {
+                    const state = evaluationRowState(e);
+                    return (
+                      <tr key={e.task}>
+                        <td>
+                          <div style={{ fontWeight: 600 }}>{e.task}</div>
+                          <div style={{ fontSize: 11, color: "var(--text3)", marginTop: 2 }}>{e.context}</div>
+                        </td>
+                        <td className="mono" style={{ fontSize: 11, color: "var(--gold-dark)" }}>{e.operator}</td>
+                        {state.kind !== "measured" ? (
+                          <td colSpan={5} style={{ color: state.kind === "error" ? "var(--red)" : "var(--text3)", fontSize: 11 }}>
+                            {state.text}
                           </td>
-                          <td className="mono" style={{ textAlign: "right", color: "var(--text3)" }}>{e.testSamples}</td>
-                          <td className="mono" style={{ textAlign: "right", color: "var(--text3)" }}>{e.geomMeanP.toFixed(3)}</td>
-                        </>
-                      )}
-                    </tr>
-                  ))}
+                        ) : (
+                          <>
+                            <td className="mono" style={{ textAlign: "right", fontWeight: 600 }}>{e.accuracy}%</td>
+                            <td className="mono" style={{ textAlign: "right", color: "var(--text3)" }}>{e.baseAccuracy}%</td>
+                            <td className="mono" style={{ textAlign: "right" }}>
+                              <span className={`badge ${badgeClass(e.accuracyGain)}`}>
+                                {e.accuracyGain >= 0 ? "+" : ""}{e.accuracyGain}pp
+                              </span>
+                            </td>
+                            <td className="mono" style={{ textAlign: "right", color: "var(--text3)" }}>{e.testSamples}</td>
+                            <td className="mono" style={{ textAlign: "right", color: "var(--text3)" }}>{e.geomMeanP.toFixed(3)}</td>
+                          </>
+                        )}
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

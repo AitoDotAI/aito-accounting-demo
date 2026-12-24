@@ -67,3 +67,14 @@ def test_a_metric_the_response_leaves_out_is_shown_as_before():
     result = rows({"invoices": without, "bank_transactions": MEASURED, "help_impressions": MEASURED})
 
     assert "error" not in result["GL code"] and result["GL code"]["meanRank"] == 0
+
+
+def test_a_task_with_too_little_data_is_flagged_so_the_page_can_show_it_as_information():
+    unmeasured = {**MEASURED, "geomMeanP": None}
+    failed = AitoError("Aito returned 503 for POST /_evaluate")
+
+    result = rows({"invoices": MEASURED, "bank_transactions": unmeasured, "help_impressions": failed})
+
+    assert result["Bank-txn match"]["too_little_data"] is True
+    assert "too_little_data" not in result["Help click"]   # a failure stays an error
+    assert "too_little_data" not in result["GL code"]
