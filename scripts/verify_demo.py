@@ -18,6 +18,13 @@ every underlying query is fine.
 Each step therefore asserts on content, and reports its latency, because
 "correct but takes 90 seconds" also fails a live demo. Steps are checked
 in demo order so the first failure is the first thing a viewer would see.
+
+Every tenant-scoped page is walked for every `--customer` (by default the
+demo's default tenant and the CFO step's second one). For each of them a
+page must answer 200 without an `error` in its body: a fresh-engine run on
+24.12 found two pages that answered 500 on one tenant only. The content
+checks are strict for the first customer, the headline, and reported as
+THIN for the others, where a small tenant's sparse answer can be right.
 """
 
 from __future__ import annotations
@@ -31,7 +38,8 @@ from typing import Any
 import httpx
 
 DEFAULT_BASE = "http://localhost:8200"
-DEFAULT_CUSTOMER = "CUST-0000"
+# The demo's default tenant, then the CFO step's small one (docs/demo-script.md).
+DEFAULT_CUSTOMERS = ("CUST-0001", "CUST-0063")
 
 # A step slower than this still passes, but is called out: past this
 # point a live audience reads the view as broken rather than loading.
@@ -49,6 +57,7 @@ class Step:
     path: str
     check: Any
     params: dict | None = None
+    per_customer: bool = True
 
 
 def _hits(body: dict, *keys: str) -> list:
@@ -69,11 +78,12 @@ def check_health(body: dict) -> str:
     return "server up, Aito reachable"
 
 
-def check_customers(body: dict) -> str:
+def check_customers(body: dict, wanted: tuple[str, ...] = DEFAULT_CUSTOMERS) -> str:
     customers = _hits(body, "customers")
     assert customers, "no customers — the tenant switcher would be empty"
-    assert any(c.get("customer_id") == DEFAULT_CUSTOMER for c in customers), \
-        f"{DEFAULT_CUSTOMER} missing from the customer list"
+    listed = {c.get("customer_id") for c in customers}
+    missing = [cid for cid in wanted if cid not in listed]
+    assert not missing, f"{missing} missing from the customer list"
     return f"{len(customers)} tenants"
 
 
@@ -190,7 +200,7 @@ def check_quality_predictions(body: dict) -> str:
     return f"{accuracy}% vs {baseline}% baseline on {evaluated} cases"
 
 
-def check_help_search(body: dict) -> str:
+def check_help_search(body: dict, customer_id: str) -> str:
     """The help drawer, and its tenant scoping.
 
     A dropped eligibility filter fails open — more articles, no error —
@@ -199,10 +209,38 @@ def check_help_search(body: dict) -> str:
     articles = _hits(body, "articles", "results", "hits")
     assert articles, "help search returned nothing"
     leaked = [a for a in articles
-              if a.get("customer_id") not in (None, "*", DEFAULT_CUSTOMER)]
+              if a.get("customer_id") not in (None, "*", customer_id)]
     assert not leaked, \
         f"help leaked another tenant's articles: {[a.get('article_id') for a in leaked]}"
     return f"{len(articles)} articles, correctly scoped"
+
+
+def check_quality_evaluations(body: dict) -> str:
+    """Quality → Evaluations: one row per task, each measured or saying why not.
+
+    A row that is too little data is an honest answer for a small tenant;
+    a row carrying any other error is an Aito failure shown on the page.
+    """
+    rows = _hits(body, "evaluations")
+    assert rows, "no evaluation rows"
+    failed = [r.get("task") for r in rows if r.get("error") and not r.get("too_little_data")]
+    assert not failed, f"evaluations failed for {failed}"
+    measured = [r for r in rows if not r.get("error")]
+    assert measured, f"none of {len(rows)} tasks was measured"
+    return f"{len(measured)} of {len(rows)} tasks measured"
+
+
+def check_nav_badges(body: dict) -> str:
+    assert set(body) >= {"invoices", "matching", "anomalies"}, f"badges missing: {sorted(body)}"
+    return ", ".join(f"{k} {body[k]}" for k in ("invoices", "matching", "anomalies"))
+
+
+def check_cfo_report(body: dict) -> str:
+    """The optional CFO step: why spend moved."""
+    months = body.get("months_available")
+    assert months, "no months to report on"
+    assert body.get("spend") is not None, "no spend figure"
+    return f"{body.get('month')}, {len(months)} months"
 
 
 def check_multitenancy_landing(body: dict) -> str:
@@ -212,34 +250,84 @@ def check_multitenancy_landing(body: dict) -> str:
 
 
 STEPS: list[Step] = [
-    Step("health", "/api/health", check_health),
-    Step("customers", "/api/customers", check_customers),
-    Step("invoices/pending", "/api/invoices/pending", check_invoices_pending,
-         {"customer_id": DEFAULT_CUSTOMER}),
-    Step("formfill/templates", "/api/formfill/templates", check_formfill_templates,
-         {"customer_id": DEFAULT_CUSTOMER}),
-    Step("rules/candidates", "/api/rules/candidates", check_rule_candidates,
-         {"customer_id": DEFAULT_CUSTOMER}),
-    Step("matching/pairs", "/api/matching/pairs", check_matching_pairs,
-         {"customer_id": DEFAULT_CUSTOMER}),
-    Step("anomalies/scan", "/api/anomalies/scan", check_anomalies,
-         {"customer_id": DEFAULT_CUSTOMER}),
-    Step("quality/overview", "/api/quality/overview", check_quality_overview,
-         {"customer_id": DEFAULT_CUSTOMER}),
-    Step("quality/predictions", "/api/quality/predictions", check_quality_predictions,
-         {"customer_id": DEFAULT_CUSTOMER}),
-    Step("help/search", "/api/help/search", check_help_search,
-         {"customer_id": DEFAULT_CUSTOMER, "q": "cost centre"}),
-    Step("multitenancy/landing", "/api/multitenancy/landing", check_multitenancy_landing),
+    Step("health", "/api/health", check_health, per_customer=False),
+    Step("customers", "/api/customers", check_customers, per_customer=False),
+    Step("invoices/pending", "/api/invoices/pending", check_invoices_pending),
+    Step("nav/badges", "/api/nav/badges", check_nav_badges),
+    Step("formfill/templates", "/api/formfill/templates", check_formfill_templates),
+    Step("rules/candidates", "/api/rules/candidates", check_rule_candidates),
+    Step("matching/pairs", "/api/matching/pairs", check_matching_pairs),
+    Step("anomalies/scan", "/api/anomalies/scan", check_anomalies),
+    Step("quality/overview", "/api/quality/overview", check_quality_overview),
+    Step("quality/predictions", "/api/quality/predictions", check_quality_predictions),
+    Step("quality/evaluations", "/api/quality/evaluations", check_quality_evaluations),
+    Step("help/search", "/api/help/search", check_help_search, {"q": "cost centre"}),
+    Step("cfo/report", "/api/cfo/report", check_cfo_report),
+    Step("multitenancy/landing", "/api/multitenancy/landing", check_multitenancy_landing,
+         per_customer=False),
 ]
+
+
+@dataclass
+class Outcome:
+    step: str
+    customer: str | None
+    status: str          # "ok", "SLOW", "THIN" or "FAIL"
+    detail: str
+    seconds: float
+
+
+def _check(step: Step, body: Any, customer: str | None, customers: tuple[str, ...]) -> str:
+    if step.check is check_customers:
+        return check_customers(body, customers)
+    if step.check is check_help_search:
+        return check_help_search(body, customer)
+    return step.check(body)
+
+
+def walk(http: httpx.Client, customers: tuple[str, ...]) -> list[Outcome]:
+    """Every step, for every customer where it is tenant-scoped, in demo order."""
+    outcomes = []
+    for step in STEPS:
+        for customer in (customers if step.per_customer else (None,)):
+            params = {**(step.params or {}), **({"customer_id": customer} if customer else {})}
+            headline = customer in (None, customers[0])
+            started = time.monotonic()
+            try:
+                response = http.get(step.path, params=params)
+                response.raise_for_status()
+                body = response.json()
+                if isinstance(body, dict) and body.get("error"):
+                    raise AssertionError(f"answered 200 with an error: {body['error']}")
+            except (httpx.HTTPError, ValueError, AssertionError) as exc:
+                outcomes.append(Outcome(step.name, customer, "FAIL", f"{type(exc).__name__}: {exc}",
+                                        time.monotonic() - started))
+                continue
+            try:
+                summary = _check(step, body, customer, customers)
+                status = "ok"
+            except (AssertionError, KeyError, TypeError) as exc:
+                # A served page whose content falls short: the headline must
+                # show it; a small tenant's sparse answer can be right.
+                summary = f"{type(exc).__name__}: {exc}"
+                status = "FAIL" if headline else "THIN"
+            elapsed = time.monotonic() - started
+            if status == "ok" and elapsed > SLOW_SECONDS:
+                status = "SLOW"
+            outcomes.append(Outcome(step.name, customer, status, summary, elapsed))
+    return outcomes
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--base", default=DEFAULT_BASE, help=f"server URL (default {DEFAULT_BASE})")
+    parser.add_argument("--customer", action="append", dest="customers",
+                        help=f"tenant to walk, repeatable; the first is the headline "
+                             f"(default {', '.join(DEFAULT_CUSTOMERS)})")
     parser.add_argument("--timeout", type=float, default=300.0,
                         help="per-step timeout in seconds (v2 cold views are slow)")
     args = parser.parse_args()
+    customers = tuple(args.customers or DEFAULT_CUSTOMERS)
 
     try:
         httpx.get(f"{args.base}/api/health", timeout=10)
@@ -248,45 +336,30 @@ def main() -> int:
               file=sys.stderr)
         return 2
 
-    print(f"Demo path — {args.base}, {len(STEPS)} steps\n")
-    failures: list[tuple[str, str]] = []
-    slow: list[tuple[str, float]] = []
-
+    print(f"Demo path — {args.base}, {len(STEPS)} steps, tenants {', '.join(customers)}\n")
     with httpx.Client(base_url=args.base, timeout=args.timeout) as http:
-        for step in STEPS:
-            started = time.monotonic()
-            try:
-                response = http.get(step.path, params=step.params)
-                response.raise_for_status()
-                summary = step.check(response.json())
-            except (httpx.HTTPError, ValueError, AssertionError, KeyError) as exc:
-                elapsed = time.monotonic() - started
-                failures.append((step.name, f"{type(exc).__name__}: {exc}"))
-                print(f"  FAIL  {step.name} ({elapsed:.1f}s)")
-                print(f"        {type(exc).__name__}: {exc}")
-                continue
+        outcomes = walk(http, customers)
 
-            elapsed = time.monotonic() - started
-            if elapsed > SLOW_SECONDS:
-                slow.append((step.name, elapsed))
-            marker = "SLOW" if elapsed > SLOW_SECONDS else "ok  "
-            print(f"  {marker}  {step.name:<26} {summary}  ({elapsed:.1f}s)")
+    for o in outcomes:
+        who = f" [{o.customer}]" if o.customer else ""
+        print(f"  {o.status:<4}  {o.step + who:<40} {o.detail}  ({o.seconds:.1f}s)")
 
     print()
+    slow = [o for o in outcomes if o.status == "SLOW"]
     if slow:
         print(f"{len(slow)} step(s) over {SLOW_SECONDS:.0f}s — warm the demo before presenting "
-              "(see the v2 appendix in docs/demo-script.md):")
-        for name, elapsed in slow:
-            print(f"  {name} — {elapsed:.1f}s")
-        print()
-
+              "(see the v2 appendix in docs/demo-script.md).")
+    thin = [o for o in outcomes if o.status == "THIN"]
+    if thin:
+        print(f"{len(thin)} thin answer(s) on a non-headline tenant: check they are right for its size.")
+    failures = [o for o in outcomes if o.status == "FAIL"]
     if failures:
-        print(f"{len(failures)} of {len(STEPS)} demo steps FAILED:")
-        for name, reason in failures:
-            print(f"  {name}: {reason}")
+        print(f"{len(failures)} of {len(outcomes)} checks FAILED:")
+        for o in failures:
+            print(f"  {o.step} [{o.customer or '-'}]: {o.detail}")
         return 1
 
-    print(f"All {len(STEPS)} demo steps passed.")
+    print(f"All {len(outcomes)} checks passed.")
     return 0
 
 
