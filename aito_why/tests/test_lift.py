@@ -65,3 +65,36 @@ def test_at_the_floor_one_query_is_sent_and_its_lifts_returned():
     assert sent == [relate_query("invoices", SCOPE, "2026-03", "vendor", date_field="invoice_date")]
     assert result == {"lifts": {"A": {"lift": 2.0, "in_month": 10, "rows_in_month": 40}},
                       "too_few_rows": False, "min_rows": MIN_ROWS}
+
+
+# ── A table that stores the month itself ("YYYY-MM"), not a date ─────
+
+def test_a_month_field_selects_the_month_by_its_own_value():
+    # "2026-04" >= "2026-04-01" is false, so a date range would drop the
+    # month's own rows without an error. A month field is matched exactly.
+    body = relate_query("orders", {"shop_id": "S1"}, "2026-04", "product", month_field="month")
+
+    assert body["where"]["$on"][0] == {"month": "2026-04"}
+
+
+def test_unusual_this_month_passes_the_month_field_through():
+    sent = []
+
+    def query(body):
+        sent.append(body)
+        return {"hits": []}
+
+    unusual_this_month(query, "orders", {"shop_id": "S1"}, "2026-04", "product",
+                       rows_in_month=MIN_ROWS, month_field="month")
+
+    assert sent == [relate_query("orders", {"shop_id": "S1"}, "2026-04", "product", month_field="month")]
+
+
+def test_the_month_must_be_selected_by_exactly_one_field():
+    for fields in ({}, {"date_field": "day", "month_field": "month"}):
+        try:
+            relate_query("orders", {"shop_id": "S1"}, "2026-04", "product", **fields)
+        except ValueError as exc:
+            assert "date_field or month_field" in str(exc)
+        else:
+            raise AssertionError(f"{fields} was accepted")
