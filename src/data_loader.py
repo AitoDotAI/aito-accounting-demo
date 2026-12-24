@@ -313,16 +313,45 @@ def delete_table(client: AitoClient, table_name: str) -> None:
             raise
 
 
+def preflight(client: AitoClient) -> str:
+    """Can this instance be loaded? "ready" (it has tables), "empty", or exit.
+
+    The probe reads `customers`, the first table the loader creates. On a
+    fresh engine that table does not exist yet and Aito answers 400 ("no
+    such table 'customers': this database lists no tables", v2.14.2). A 400
+    can mean other things too, so it counts as "empty" only when the schema
+    then reads (200) and lists no `customers`: the engine answered, with the
+    key accepted. The schema is read only after a 400, because on a large
+    instance it can be slow. Anything else stops the load.
+    """
+    try:
+        client._request("POST", "/_search", json={"from": "customers", "limit": 1})
+        return "ready"
+    except AitoError as exc:
+        if exc.status_code != 400:
+            print(f"Error: cannot load Aito: {exc}")
+            sys.exit(1)
+        probe_error = exc
+    try:
+        tables = client._request("GET", "/schema").get("schema", {})
+    except AitoError as exc:
+        print(f"Error: cannot load Aito: reading customers gave {probe_error}, "
+              f"and the schema did not read either: {exc}")
+        sys.exit(1)
+    if "customers" in tables:
+        print(f"Error: cannot load Aito: customers exists, yet reading it gave {probe_error}")
+        sys.exit(1)
+    return "empty"
+
+
 def run(reset: bool = False) -> None:
     """Main entry point for the data loader."""
     config = load_config()
     client = AitoClient(config)
 
-    if not client.check_connectivity():
-        print(f"Error: Cannot connect to Aito at {config.aito_api_url}")
-        sys.exit(1)
-
-    print(f"Connected to Aito at {config.aito_api_url}")
+    state = preflight(client)
+    print(f"Connected to Aito at {config.aito_api_url}"
+          + (" (no tables yet)" if state == "empty" else ""))
 
     if reset:
         print("\nResetting — deleting existing tables...")

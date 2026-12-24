@@ -528,6 +528,14 @@ different operator's response shape.
 - `_evaluate` is the slow operator (~8 s for 50 samples). It runs
   leave-one-out cross-validation at query time. Precompute and
   cache aggressively.
+- **A local engine built from source wants an `x-api-key` header even with
+  `KEY_VALIDATION=DISABLED`** (v2.14.2, measured 24.12.2026). Without it
+  every call answers 401 "The required header 'x-api-key' is missing";
+  any value is accepted. The app's clients always send one; a hand-written
+  `curl` must too.
+- **On an empty engine, a query on a table answers 400 "no such table".**
+  It is not a connection failure: the engine answered and accepted the
+  key. `data_loader.preflight` reads it as "empty, can be loaded".
 
 ---
 
