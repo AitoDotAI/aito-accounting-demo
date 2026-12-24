@@ -128,6 +128,11 @@ def get_local(key: str) -> Any | None:
     except a value another container wrote during the wait; then this
     request computes the same answer once more and writes it last, as two
     containers that miss together already do.
+
+    This holds while the lock and L1 have the same scope: both per process,
+    keyed alike. If an L1 entry expired or were evicted between the store
+    and the release, the waiter would compute the page again: a wasted
+    compute, never a wrong answer.
     """
     entry = _l1.get(key)
     if entry is None:
