@@ -44,7 +44,8 @@ def mode(request, monkeypatch):
 
 
 def test_api_health_names_the_aito_url_only_outside_public_mode(mode, monkeypatch):
-    monkeypatch.setattr(app_module.aito, "check_connectivity", lambda: True)
+    # /api/health probes the client the pages use (v2_client), not the v1 one.
+    monkeypatch.setattr(app_module.v2_client, "check_connectivity", lambda: True, raising=False)
 
     body = client.get("/api/health").json()
 

@@ -502,7 +502,8 @@ def health():
             # the cache table.
             cached = {k: v for k, v in cached.items() if k != "aito_url"}
         return cached
-    connected = aito.check_connectivity()
+    # The client the pages answer from: v2 in v2 mode, else the v1 one.
+    connected = v2_client.check_connectivity()
     result = {
         "status": roster_status(_load_known_customers()),
         "roster_count": len(_load_known_customers()),
