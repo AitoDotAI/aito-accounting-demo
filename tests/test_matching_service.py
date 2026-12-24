@@ -321,3 +321,82 @@ class TestCandidateDomainIsTheOpenLedger:
         match_bank_txn_to_invoice(client, _TXN, [])
 
         assert "invoice_id.invoice_id" not in client.last_body["where"]
+
+
+def _open(invoice_id: str, vendor: str, amount: float) -> dict:
+    return {"invoice_id": invoice_id, "vendor": vendor, "amount": amount}
+
+
+def _hit(invoice_id: str, vendor: str, p: float) -> dict:
+    return {"invoice_id": invoice_id, "vendor": vendor, "amount": 0.0, "$p": p}
+
+
+class TestHowConfidentAMatchMustBe:
+    """A payment's status comes from one combined score: 0.30 matches, 0.15 suggests.
+
+    For a direct hit the score is half Aito's `$p` and half the amount fit
+    (1.0 exact, 0.95 within 0.5%, 0.80 within 2%, 0.50 within 5%, else 0).
+    Below 0.15 the payment is left for a person, with no guess shown. These
+    tests pin where the lines fall, so a change to them is deliberate.
+    """
+
+    INVOICE = _open("CUST-0000-INV-000001", "Acme Oy", 1000.0)
+
+    def status_for(self, p: float, bank_amount: float):
+        client = FakePredictClient([_hit(self.INVOICE["invoice_id"], "Acme Oy", p)])
+        pair = match_bank_txn_to_invoice(client, {**_TXN, "amount": bank_amount}, [self.INVOICE])
+        return pair.status if pair else None
+
+    def test_an_exact_amount_is_matched_whatever_aito_says(self):
+        # 0.5 from the amount alone clears the 0.30 line.
+        assert self.status_for(p=0.0, bank_amount=1000.0) == "matched"
+
+    def test_an_amount_4_percent_off_is_matched_only_with_some_support_from_aito(self):
+        assert self.status_for(p=0.12, bank_amount=1040.0) == "matched"      # 0.06 + 0.25
+        assert self.status_for(p=0.08, bank_amount=1040.0) == "suggested"    # 0.04 + 0.25
+
+    def test_an_amount_over_5_percent_off_rests_on_aito_alone(self):
+        assert self.status_for(p=0.32, bank_amount=1100.0) == "suggested"    # 0.16
+        assert self.status_for(p=0.28, bank_amount=1100.0) is None           # 0.14: a person decides
+        assert self.status_for(p=0.62, bank_amount=1100.0) == "matched"      # 0.31
+
+
+class TestADirectHitIsNeverOverruledByASubstitute:
+    """The Pukaron/Kardex defect: an invoice Aito ranked first lost to arithmetic."""
+
+    def test_the_open_invoice_aito_ranked_wins_over_a_better_scoring_substitute(self):
+        ranked = _open("CUST-0000-INV-000001", "Acme Oy", 1040.0)       # 4% off
+        substitute = _open("CUST-0000-INV-000002", "Kardex Oy", 1000.0)  # exact
+        client = FakePredictClient([
+            _hit(ranked["invoice_id"], "Acme Oy", 0.001),
+            # Aito also ranked a closed Kardex invoice; its open one fits the amount exactly.
+            _hit("CUST-0000-INV-000099", "Kardex Oy", 0.001),
+        ])
+
+        pair = match_bank_txn_to_invoice(client, _TXN, [ranked, substitute])
+
+        # The substitute would score 0.6004, the direct hit 0.2505.
+        assert pair.invoice_id == ranked["invoice_id"]
+        assert pair.status == "suggested" and pair.ranked_invoice_id is None
+
+    def test_a_substitute_is_used_only_when_aito_ranked_no_open_invoice(self):
+        substitute = _open("CUST-0000-INV-000002", "Kardex Oy", 1000.0)
+        client = FakePredictClient([_hit("CUST-0000-INV-000099", "Kardex Oy", 0.001)])
+
+        pair = match_bank_txn_to_invoice(client, _TXN, [substitute])
+
+        assert pair.invoice_id == substitute["invoice_id"]
+        assert pair.ranked_invoice_id == "CUST-0000-INV-000099"
+
+
+class TestTheRankingIsBoundToTheTenantsInvoices:
+    """`customer_id` in `where` is evidence; only the filter on the linked row bounds the candidates."""
+
+    def test_a_tenants_payment_filters_the_linked_invoice_by_tenant(self):
+        client = FakePredictClient([])
+
+        match_bank_txn_to_invoice(client, _TXN, [_open("CUST-0000-INV-000001", "Acme Oy", 1000.0)])
+
+        where = client.last_body["where"]
+        assert where["invoice_id.customer_id"] == _TXN["customer_id"]
+        assert where["customer_id"] == _TXN["customer_id"]
