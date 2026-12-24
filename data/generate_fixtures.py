@@ -15,6 +15,7 @@ import argparse
 import json
 import math
 import random
+import zlib
 from datetime import date, timedelta
 from pathlib import Path
 import sys
@@ -576,6 +577,16 @@ LAST_NAMES = [
 ]
 
 
+def stable_number(text: str) -> int:
+    """A number from `text` that is the same in every run.
+
+    Python's built-in `hash()` of a string is salted per process
+    (PYTHONHASHSEED), so a fixture seeded with it changed from run to run.
+    A string seed to `random.Random` is stable, and so is this.
+    """
+    return zlib.crc32(text.encode("utf-8"))
+
+
 def generate_employees(customer: dict) -> list[dict]:
     """Generate employee hierarchy for a customer."""
     cid = customer["customer_id"]
@@ -597,7 +608,7 @@ def generate_employees(customer: dict) -> list[dict]:
 
         dept = DEPARTMENTS[i % len(DEPARTMENTS)] if n > 1 else "General"
         fname = FIRST_NAMES[i % len(FIRST_NAMES)]
-        lname = LAST_NAMES[(i * 7 + hash(cid)) % len(LAST_NAMES)]
+        lname = LAST_NAMES[(i * 7 + stable_number(cid)) % len(LAST_NAMES)]
 
         # Supervisor: find someone with a higher role in same dept
         supervisor_id = None
@@ -757,7 +768,7 @@ def generate_invoices_for_customer(
     """Generate invoices, bank transactions, and overrides for one customer."""
     cid = customer["customer_id"]
     n = customer["invoice_count"]
-    rng = random.Random(hash(cid))
+    rng = random.Random(f"invoices:{cid}")
 
     # Zipfian vendor weights so a handful of vendors dominate volume
     # (mirrors real AP: ~10 top vendors / 60% of invoices, long tail
@@ -781,7 +792,7 @@ def generate_invoices_for_customer(
     # Deterministic per-category approver mapping (drawn from this
     # customer's manager pool). This is the signal Aito learns:
     # category -> approver, with amount escalation to a senior.
-    cat_rng = random.Random(hash(cid + ":approver"))
+    cat_rng = random.Random(f"{cid}:approver")
     category_to_approver = {
         cat: cat_rng.choice(managers) for cat in CATEGORIES
     }
@@ -840,7 +851,7 @@ def generate_invoices_for_customer(
             gl_code = CAPEX_GL[0]
         # Occasional GL anomaly (2%)
         if rng.random() < 0.02:
-            gl_code = rng.choice(list(set(v[0] for v in GL_CODES.values())))
+            gl_code = rng.choice(sorted(set(v[0] for v in GL_CODES.values())))   # sorted: a set's order is salted per run
 
         invoice = {
             "invoice_id": f"{cid}-INV-{i:06d}",
@@ -921,7 +932,7 @@ def generate_invoices_for_customer(
             field = rng.choice(["gl_code", "gl_code", "gl_code", "approver", "cost_centre"])
             if field == "gl_code":
                 predicted = gl_code
-                corrected = rng.choice([c for c in set(v[0] for v in GL_CODES.values()) if c != predicted])
+                corrected = rng.choice([c for c in sorted(set(v[0] for v in GL_CODES.values())) if c != predicted])
             elif field == "approver":
                 predicted = approver["employee_id"]
                 corrected = rng.choice([a["employee_id"] for a in approvers
