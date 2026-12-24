@@ -97,3 +97,27 @@ def test_without_a_precompute_the_page_computes_live_as_before(monkeypatch):
     monkeypatch.setattr(quality_service, "compute_evaluations_matrix", lambda client, customer_id: TABLE)
 
     assert app_module.quality_evaluations(customer_id=TENANT) == TABLE
+
+
+@pytest.mark.parametrize("stored", [{"evaluations": []}, {"version": 0, "evaluations": []}])
+def test_a_precompute_of_another_version_is_refused_and_the_page_computes_live(monkeypatch, stored):
+    from src import precompute_store, precomputed
+    from src.quality_service import EVALUATIONS_VERSION
+
+    monkeypatch.setattr(precompute_store, "get", lambda key: stored)
+    assert precomputed.load(TENANT, "quality_evaluations_scoped") is None
+
+    current = {"version": EVALUATIONS_VERSION, "evaluations": []}
+    monkeypatch.setattr(precompute_store, "get", lambda key: current)
+    assert precomputed.load(TENANT, "quality_evaluations_scoped") == current
+
+
+def test_the_live_table_carries_its_version():
+    from src.quality_service import EVALUATIONS_VERSION, compute_evaluations_matrix
+
+    class Answers:
+        def evaluate(self, body):
+            return {"accuracy": 0.5, "baseAccuracy": 0.4, "accuracyGain": 0.1,
+                    "testSamples": 10, "geomMeanP": 0.3, "meanRank": 1.1}
+
+    assert compute_evaluations_matrix(Answers(), TENANT)["version"] == EVALUATIONS_VERSION

@@ -69,9 +69,19 @@ def _anomalies_scan_staleness(payload: dict) -> str | None:
     return None
 
 
+def _evaluations_staleness(payload: dict) -> str | None:
+    """Why this Evaluations table cannot be served, or None: it is another version's."""
+    from src.quality_service import EVALUATIONS_VERSION
+
+    if payload.get("version") != EVALUATIONS_VERSION:
+        return f"version {payload.get('version')!r}, the page is version {EVALUATIONS_VERSION}"
+    return None
+
+
 STALENESS_CHECKS: dict[str, Callable[[dict], str | None]] = {
     "matching_pairs": _matching_pairs_staleness,
     "anomalies_scan": _anomalies_scan_staleness,
+    "quality_evaluations_scoped": _evaluations_staleness,
 }
 
 # One line per (customer, name), not per request: 255 tenants on every

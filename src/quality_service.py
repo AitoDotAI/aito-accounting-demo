@@ -515,6 +515,11 @@ def get_weekly_override_counts(client: AitoClient, customer_id: str, weeks: int 
     return [{"weeks_ago": w, "count": counts[w]} for w in range(weeks - 1, -1, -1)]
 
 
+# The version of the Evaluations table's logic. A precompute stores it, and
+# a stored table of another version is refused (src/precomputed.py), so a
+# fix here goes up by one instead of renaming the key.
+EVALUATIONS_VERSION = 1
+
 # The `_evaluate` metrics the Evaluations table shows.
 REPORTED_METRICS = ("accuracy", "baseAccuracy", "accuracyGain", "testSamples", "geomMeanP", "meanRank")
 
@@ -628,7 +633,7 @@ def compute_evaluations_matrix(client: AitoClient, customer_id: str) -> dict:
         r.pop("from_table", None)
         r.pop("predict", None)
 
-    return {"evaluations": results}
+    return {"version": EVALUATIONS_VERSION, "evaluations": results}
 
 
 def compute_rule_performance(client: AitoClient, customer_id: str | None = None) -> dict:
