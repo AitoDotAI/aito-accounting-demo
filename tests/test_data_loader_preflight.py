@@ -16,10 +16,19 @@ from src.aito_client import AitoError
 
 
 class Answers:
-    def __init__(self, error: AitoError | None):
+    """`_search` raises `error` (or answers); `GET /schema` answers `schema` or raises it."""
+
+    def __init__(self, error: AitoError | None, schema=None):
         self.error = error
+        self.schema = {"schema": {}} if schema is None else schema
+        self.asked = []
 
     def _request(self, method, path, json=None, **kwargs):
+        self.asked.append((method, path))
+        if path == "/schema":
+            if isinstance(self.schema, AitoError):
+                raise self.schema
+            return self.schema
         if self.error:
             raise self.error
         return {"hits": []}
@@ -47,3 +56,21 @@ def test_an_empty_engine_is_reachable_and_can_be_loaded():
 def test_no_answer_or_a_refused_key_stops_the_load(error):
     with pytest.raises(SystemExit):
         data_loader.preflight(Answers(error))
+
+
+def test_a_400_counts_as_empty_only_when_the_schema_answers_and_lists_no_customers():
+    # A 400 can also mean a malformed body or a future validation change.
+    # The schema read proves the engine answered with the key accepted.
+    unreadable = AitoError("Aito returned 500 for GET /schema", status_code=500)
+    with pytest.raises(SystemExit):
+        data_loader.preflight(Answers(EMPTY_ENGINE, schema=unreadable))
+
+    with pytest.raises(SystemExit):   # customers exists, yet the read failed: not "empty"
+        data_loader.preflight(Answers(EMPTY_ENGINE, schema={"schema": {"customers": {"type": "table"}}}))
+
+
+def test_an_engine_with_tables_is_not_asked_for_its_schema():
+    # /schema can be slow on a large instance; it is read only after a 400.
+    client = Answers(None)
+    data_loader.preflight(client)
+    assert ("GET", "/schema") not in client.asked
