@@ -120,6 +120,24 @@ class TestDiscoverConjunctions:
     def test_empty_hits(self):
         assert discover_conjunctions("gl_code", "1600", {"hits": []}) == []
 
+    def test_accepts_the_v2_condition_with_the_target_stated_twice(self):
+        # Aito v2.14.2 and master both answer `condition` as the outer `where`
+        # AND-ed with `$related.to`, which here are the same proposition
+        # (measured on a local engine, 24.12). It is still the target.
+        doubled = {"$and": [{"gl_code": "4600"}, {"gl_code": "4600"}]}
+        hit = self._hit({"category": {"$has": "logistics"}}, condition=doubled)
+
+        out = discover_conjunctions("gl_code", "4600", {"hits": [hit]})
+
+        assert out == [[RuleClause("category", "logistics")]]
+
+    def test_a_conjunction_that_also_conditions_on_another_field_is_refused(self):
+        mixed = {"$and": [{"gl_code": "4600"}, {"customer_id": "C"}]}
+        bad = self._hit({"category": {"$has": "x"}}, condition=mixed)
+
+        with pytest.raises(ValueError, match="wrong target"):
+            discover_conjunctions("gl_code", "4600", {"hits": [bad]})
+
 
 class TestBuildCandidate:
     def test_gl_target_exact_counts(self):

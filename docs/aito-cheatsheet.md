@@ -297,7 +297,15 @@ target:
 }
 ```
 With this, `condition` is reliably `{gl_code: …}` and `fs.n` equals the
-tenant's row count. *(Verified live 2026-06-23 — the `where`-filter form
+tenant's row count.
+
+**v2 states the target twice in `condition`.** On v2 (v2.14.2 and master,
+measured on a local engine 24.12.2026, nested and plain `from` alike) each
+hit's `condition` is the outer `where` AND-ed with `$related.to`. When both
+are the target, it arrives as `{"$and": [{"gl_code": "4600"}, {"gl_code":
+"4600"}]}`, not `{gl_code: …}`. Check that every conjunct is on the target
+field rather than looking for the field at the top level;
+`rulemining_service.discover_conjunctions` does. *(Verified live 2026-06-23 — the `where`-filter form
 returned `n=128000` global vs. `n=16000` for the tenant.)*
 
 For a **plain `_relate`** (not `$patterns`) that scopes to a

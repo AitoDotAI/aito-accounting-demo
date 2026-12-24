@@ -196,7 +196,7 @@ def discover_conjunctions(
 
     Discovery only — `$patterns`' `fs` are smoothed estimates (fractional,
     rounded to deterministic), so support is recomputed exactly later. We
-    assert each hit's `condition` is the target field (else the
+    assert each hit's `condition` is on the target field alone (else the
     conjunctions are mined against the wrong thing), keep positive ones
     (estimated `lift > 1`), and de-duplicate.
     """
@@ -204,7 +204,11 @@ def discover_conjunctions(
     seen: set[tuple[tuple[str, str], ...]] = set()
     for hit in relate_result.get("hits", []):
         condition = hit.get("condition", {})
-        if target_field not in condition:
+        # v2 answers the outer `where` AND-ed with `$related.to`; both are the
+        # target here, so it arrives as {"$and": [target, target]} (v2.14.2
+        # and master alike). Every conjunct must be on the target field.
+        conditioned_on = {clause.field for clause in parse_conjunction(condition)}
+        if conditioned_on != {target_field}:
             raise ValueError(
                 f"$patterns hit for {target_field}={target_value} has condition "
                 f"{condition!r}; expected the target field as the condition. The "
