@@ -111,3 +111,26 @@ def test_a_400_for_another_reason_stays_an_error():
     result = rows({"invoices": MEASURED, "bank_transactions": MEASURED, "help_impressions": failed})
 
     assert result["Help click"]["error"] and "too_little_data" not in result["Help click"]
+
+
+def test_the_count_asks_exactly_what_the_test_selection_asks():
+    # The count stands in for `_evaluate`'s testSource. It mirrors `from` and
+    # `where`; a `limit` only caps a non-empty selection. Anything else in a
+    # testSource (a sample, an offset) could make the count > 0 while the
+    # selection is empty, so a new key must fail here until the count mirrors it.
+    counted, sources = [], []
+
+    class Recorder(FakeEvaluate):
+        def search(self, table, where, limit=10):
+            counted.append((table, where))
+            return super().search(table, where, limit)
+
+        def evaluate(self, body):
+            sources.append(body["testSource"])
+            return super().evaluate(body)
+
+    compute_evaluations_matrix(Recorder({"invoices": MEASURED, "bank_transactions": MEASURED,
+                                         "help_impressions": MEASURED}), "CUST-0063")
+
+    assert all(set(s) <= {"from", "where", "limit"} and s.get("limit", 1) > 0 for s in sources), sources
+    assert sorted(counted, key=str) == sorted(((s["from"], s["where"]) for s in sources), key=str)
