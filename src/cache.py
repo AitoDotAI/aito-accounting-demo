@@ -71,7 +71,7 @@ def l2_health(with_last_error: bool = True) -> dict:
 #
 # Usage:
 #   with compute_lock(key):
-#       cached = cache.get(key)
+#       cached = cache.get_local(key)   # L1 only: see get_local
 #       if cached: return cached
 #       result = expensive_compute()
 #       cache.set(key, result)
@@ -83,7 +83,7 @@ def compute_lock(key: str) -> threading.Lock:
     """Return a per-key lock so concurrent misses share one compute.
 
     Caller must check the cache *inside* the lock to avoid duplicate
-    work after the lock is acquired.
+    work after the lock is acquired, with `get_local`.
     """
     with _locks_mutex:
         lock = _locks.get(key)
@@ -117,6 +117,25 @@ def init(client: AitoClient) -> None:
         # else (no connection, a 5xx) means L2 is down from the start.
         if exc.status_code is None or not 400 <= exc.status_code < 500:
             _l2_failed("writes", exc, f"/schema/{CACHE_TABLE}")
+
+
+def get_local(key: str) -> Any | None:
+    """This process's L1 only: the check to make again inside `compute_lock`.
+
+    A request that waited on the lock was waiting for another request in
+    this process, which stored its page in L1 before releasing. Reading the
+    shared L2 table again would cost a round trip and find nothing more,
+    except a value another container wrote during the wait; then this
+    request computes the same answer once more and writes it last, as two
+    containers that miss together already do.
+    """
+    entry = _l1.get(key)
+    if entry is None:
+        return None
+    expires_at, value = entry
+    if time.monotonic() <= expires_at:
+        return value
+    return None
 
 
 def get(key: str) -> Any | None:

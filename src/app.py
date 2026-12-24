@@ -658,7 +658,7 @@ def invoices_pending(customer_id: str = Query(...), page: int = 1, per_page: int
         data = cache.get(cache_key)
         if data is None:
             with cache.compute_lock(cache_key):
-                data = cache.get(cache_key)
+                data = cache.get_local(cache_key)
                 if data is None:
                     try:
                         result = v2_client.search("invoices", {"customer_id": customer_id}, limit=per_page)
@@ -670,7 +670,7 @@ def invoices_pending(customer_id: str = Query(...), page: int = 1, per_page: int
                     rules = cache.get(rules_key)
                     if rules is None:
                         with cache.compute_lock(rules_key):
-                            rules = cache.get(rules_key)
+                            rules = cache.get_local(rules_key)
                             if rules is None:
                                 rules = _store_unless_aito_failed(
                                     rules_key, lambda: routing_rules(v2_client, customer_id),  # promoted rules route (ADR 0025)
@@ -765,7 +765,7 @@ def _pair_once(customer_id: str, cache_key: str) -> dict:
     my_number = None
     try:
         if held:
-            cached = cache.get(cache_key)
+            cached = cache.get_local(cache_key)
             if cached:
                 return cached
             with _pairing_mutex:
@@ -893,7 +893,7 @@ def matching_explain(customer_id: str = Query(...), transaction_id: str = Query(
         # open page. Rebuilding is correct, just slower -- and concurrent
         # asks share one rebuild instead of each running the pairing.
         with cache.compute_lock(contexts_key):
-            contexts = cache.get(contexts_key)
+            contexts = cache.get_local(contexts_key)
             if contexts is None:
                 try:
                     _match_and_cache(customer_id, ttl=_ttl(300))
@@ -1507,7 +1507,7 @@ def quality_evaluate(
     if cached:
         return cached
     with cache.compute_lock(cache_key):
-        cached = cache.get(cache_key)
+        cached = cache.get_local(cache_key)
         if cached:
             return cached
         from src.evaluation_service import run_evaluation
