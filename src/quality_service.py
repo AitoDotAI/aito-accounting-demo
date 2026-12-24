@@ -515,6 +515,10 @@ def get_weekly_override_counts(client: AitoClient, customer_id: str, weeks: int 
     return [{"weeks_ago": w, "count": counts[w]} for w in range(weeks - 1, -1, -1)]
 
 
+# The `_evaluate` metrics the Evaluations table shows.
+REPORTED_METRICS = ("accuracy", "baseAccuracy", "accuracyGain", "testSamples", "geomMeanP", "meanRank")
+
+
 def compute_evaluations_matrix(client: AitoClient, customer_id: str) -> dict:
     """Run Aito _evaluate on every prediction task the system performs.
 
@@ -594,6 +598,16 @@ def compute_evaluations_matrix(client: AitoClient, customer_id: str) -> dict:
             return {**t, "error": public_demo.error_text(exc),
                     "accuracy": 0, "baseAccuracy": 0,
                     "accuracyGain": 0, "testSamples": 0, "geomMeanP": 0}
+        # On a tenant with few rows Aito can answer with metrics it could not
+        # compute (null). Those are named, not shown as 0 and not rounded
+        # into a crash that would take the whole table down. A metric the
+        # response leaves out is shown as 0, as before.
+        uncomputed = [m for m in REPORTED_METRICS if m in r and r[m] is None]
+        if uncomputed:
+            return {**t, "error": (f"too little data to evaluate: Aito could not compute "
+                                   f"{', '.join(uncomputed)} from {r.get('testSamples') or 0} test rows"),
+                    "accuracy": 0, "baseAccuracy": 0,
+                    "accuracyGain": 0, "testSamples": r.get("testSamples") or 0, "geomMeanP": 0}
         return {
             **t,
             "accuracy": round(r.get("accuracy", 0) * 100, 1),
