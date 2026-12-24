@@ -70,8 +70,9 @@ def test_at_the_floor_one_query_is_sent_and_its_lifts_returned():
 # ── A table that stores the month itself ("YYYY-MM"), not a date ─────
 
 def test_a_month_field_selects_the_month_by_its_own_value():
-    # "2026-04" >= "2026-04-01" is false, so a date range would drop the
-    # month's own rows without an error. A month field is matched exactly.
+    # On a "YYYY-MM" field, April's date range selects May ("2026-04" <
+    # "2026-04-01" <= "2026-05" < "2026-05-01"), without an error. A month
+    # field is matched exactly.
     body = relate_query("orders", {"shop_id": "S1"}, "2026-04", "product", month_field="month")
 
     assert body["where"]["$on"][0] == {"month": "2026-04"}

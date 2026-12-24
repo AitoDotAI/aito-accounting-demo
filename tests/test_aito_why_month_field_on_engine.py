@@ -10,7 +10,7 @@ the same lifts.
 It needs a throwaway engine on loopback, and is skipped without one:
 
     docker run -d --rm --name aito-why-month -p 127.0.0.1:19853:9005 \\
-        -e AITO_DISABLE_AUTH=true ghcr.io/aitohq/aito:v2.14.0
+        -e AITO_DISABLE_AUTH=true ghcr.io/aitohq/aito:v2.14.1
     AITO_WHY_ENGINE_URL=http://127.0.0.1:19853 uv run pytest tests/test_aito_why_month_field_on_engine.py
     docker stop aito-why-month
 """
@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 
 import pytest
 
-from aito_why import relate_query, unusual_this_month
+from aito_why import month_range, month_selector, relate_query, shift_month, unusual_this_month
 from src.aito_v2_client import AitoV2Client
 
 ENGINE = os.environ.get("AITO_WHY_ENGINE_URL")
@@ -70,8 +70,13 @@ def test_the_month_field_selects_exactly_the_months_rows(engine):
     scope = {"shop_id": "S1"}
     expected = sum(1 for r in rows if r["month"] == MONTH and r["shop_id"] == "S1")
 
+    selected = client.query({"from": TABLE, "where": {"$and": [month_selector(MONTH, month_field="month"), scope]},
+                             "limit": len(rows)})["hits"]
     response = client.query(relate_query(TABLE, scope, MONTH, "product", month_field="month"))
 
+    # Every month has the same row count, so the count alone cannot tell
+    # April from May: the months of the rows returned can.
+    assert {h["month"] for h in selected} == {MONTH} and len(selected) == expected
     assert response["hits"], "the relate returned nothing"
     for hit in response["hits"]:
         assert int(hit["fs"]["fCondition"]) == expected, hit
@@ -91,11 +96,13 @@ def test_the_month_field_and_the_date_range_give_the_same_lifts(engine):
     assert by_month["lifts"]["B"]["lift"] > 1, "the planted April surge in B was not seen"
 
 
-def test_a_date_range_on_a_month_field_misses_the_months_rows(engine):
-    # The bug month_field exists for: "2026-04" < "2026-04-01", so no error, and wrong rows.
+def test_a_date_range_on_a_month_field_selects_the_next_month_instead(engine):
+    # The bug month_field exists for, measured on v2.14.1: "2026-04" sorts
+    # before "2026-04-01" and "2026-05" between the bounds, so April's range
+    # silently returns May's rows. No error, and every lift is May's.
     client, rows = engine
-    expected = sum(1 for r in rows if r["month"] == MONTH and r["shop_id"] == "S1")
+    where = {"$and": [month_range(MONTH, "month"), {"shop_id": "S1"}]}
 
-    response = client.query(relate_query(TABLE, {"shop_id": "S1"}, MONTH, "product", date_field="month"))
+    hits = client.query({"from": TABLE, "where": where, "limit": len(rows)})["hits"]
 
-    assert all(int(hit["fs"]["fCondition"]) != expected for hit in response["hits"])
+    assert {h["month"] for h in hits} == {shift_month(MONTH, 1)}

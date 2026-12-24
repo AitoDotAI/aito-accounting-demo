@@ -28,9 +28,10 @@ def month_range(month: str, date_field: str) -> dict:
 def month_selector(month: str, *, date_field: str | None = None, month_field: str | None = None) -> dict:
     """The condition that selects one month's rows, by a date field or a month field.
 
-    A table may store the month itself, "YYYY-MM", rather than a date. A date
-    range would select none of its rows ("2026-04" < "2026-04-01") without an
-    error, so such a field is matched by its exact value instead.
+    A table may store the month itself, "YYYY-MM", rather than a date. On
+    such a field, April's date range selects May's rows ("2026-04" <
+    "2026-04-01" <= "2026-05" < "2026-05-01") without an error, so the field
+    is matched by its exact value instead.
     """
     if (date_field is None) == (month_field is None):
         raise ValueError(f"Select the month by exactly one of date_field or month_field, "

@@ -33,8 +33,8 @@ unusual = unusual_this_month(client.query, "invoices", {"customer_id": "T1"}, "2
 The month is selected by a date field (`date_field`, "YYYY-MM-DD", as a
 half-open range) or, for a table that stores the month itself as
 "YYYY-MM", by `month_field`, matched exactly. Pass one of the two: a date
-range on a "YYYY-MM" field would select none of the month's rows, without
-an error.
+range on a "YYYY-MM" field selects the *next* month's rows instead, without
+an error (measured on Aito v2.14.1).
 
 Install from another repository, pinned by commit:
 
