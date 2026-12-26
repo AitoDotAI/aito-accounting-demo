@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 
 from src.aito_client import AitoClient, AitoError
 from src.employee_directory import resolve, tenant_employee_names
+from src.why_reading import fields_of, is_plain, read
 
 REVIEW_THRESHOLD = 0.50
 
@@ -368,6 +369,11 @@ def _walk_why_grouped(node: dict, out: list[dict]) -> None:
                 continue
             highlights.append({"field": field, "html": html})
 
+        # A sentence already says what was matched. A highlight beside it
+        # would draw the words of an absent or either/or clause as present.
+        if any("text" in p for p in propositions):
+            highlights = []
+
         out.append({
             "type": "pattern",
             # Significant figures, not decimal places — for the same reason
@@ -402,7 +408,19 @@ def _collect_props(prop: dict, out: list[dict]) -> None:
     `$group`. Both are accepted, so one explanation UI serves both --
     without this, every v2 factor collects nothing and the popup
     silently degrades to the base rate alone.
+
+    A proposition that is not a plain statement (`$not`, `$on`, `$or`, an
+    operator not known here) becomes ONE entry whose `text` is the whole
+    sentence; see `why_reading`.
     """
+    if not is_plain(prop):
+        scope = lambda field: field == "customer_id" or field.startswith("customer_id.")
+        fields = [f for f in fields_of(prop) if not scope(f)]
+        sentence = read(prop, skip=scope)
+        if sentence:
+            out.append({"field": fields[0] if fields else "", "value": "",
+                        "text": sentence, "fields": fields})
+        return
     for grouping in ("$and", "$group"):
         if grouping in prop:
             for sub in prop[grouping]:
