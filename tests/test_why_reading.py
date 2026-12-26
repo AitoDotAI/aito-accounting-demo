@@ -69,3 +69,38 @@ def test_the_tenant_scope_is_left_out_of_the_sentence():
     out: list[dict] = []
     _collect_props({"$on": [_not("reset"), {"customer_id": "CUST-0000"}]}, out)
     assert [p["text"] for p in out] == ["text does not contain reset"]
+
+
+def test_not_over_two_comparisons_is_not_both():
+    prop = {"$not": {"amount": {"$gte": 10, "$lt": 50}}}
+    assert read(prop) == "not (amount ≥ 10 and amount < 50)"
+
+
+def test_not_over_two_fields_is_not_both():
+    prop = {"$not": {"text": {"$match": "a"}, "vendor": "X"}}
+    assert read(prop) == "not (text contains a and vendor is X)"
+
+
+def test_it_replaces_only_a_leading_field_name():
+    prop = {"$on": [{"$not": {"amount": 5}}, {"$not": {"amount": {"$gt": 3}}}]}
+    assert read(prop) == "amount is not 5, although not (amount > 3)"
+
+
+def test_nested_or():
+    prop = {"$or": [{"$or": [_match("a"), _match("b")]}, _match("c")]}
+    assert read(prop) == "text contains a, b or c"
+
+
+def test_numeric_and_starts_with_are_known():
+    assert is_plain({"quantity": {"$numeric": 6}})
+    assert read({"quantity": {"$numeric": 6}}) == "quantity is 6"
+    assert read({"$not": {"name": {"$startsWith": "Ko"}}}) == "name does not start with Ko"
+
+
+def test_a_group_keeps_its_is_and_comparison_parts():
+    out: list[dict] = []
+    _collect_props({"$group": [{"vendor": {"$has": "Kesko"}}, {"category": {"$is": "food"}},
+                               {"amount": {"$gte": 10, "$lt": 50}}, {"quantity": {"$numeric": 6}}]}, out)
+    assert [(p["field"], p.get("text", p["value"])) for p in out] == [
+        ("vendor", "Kesko"), ("category", "food"),
+        ("amount", "amount ≥ 10 and amount < 50"), ("quantity", "6")]

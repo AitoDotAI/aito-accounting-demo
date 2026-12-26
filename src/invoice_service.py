@@ -371,7 +371,7 @@ def _walk_why_grouped(node: dict, out: list[dict]) -> None:
 
         # A sentence already says what was matched. A highlight beside it
         # would draw the words of an absent or either/or clause as present.
-        if any("text" in p for p in propositions):
+        if not is_plain(node.get("proposition", {})):
             highlights = []
 
         out.append({
@@ -413,7 +413,12 @@ def _collect_props(prop: dict, out: list[dict]) -> None:
     operator not known here) becomes ONE entry whose `text` is the whole
     sentence; see `why_reading`.
     """
-    if not is_plain(prop):
+    for grouping in ("$and", "$group"):
+        if grouping in prop and is_plain(prop):
+            for sub in prop[grouping]:
+                _collect_props(sub, out)
+            return
+    if not (is_plain(prop) and _draws_as_chips(prop)):
         scope = lambda field: field == "customer_id" or field.startswith("customer_id.")
         fields = [f for f in fields_of(prop) if not scope(f)]
         sentence = read(prop, skip=scope)
@@ -421,22 +426,22 @@ def _collect_props(prop: dict, out: list[dict]) -> None:
             out.append({"field": fields[0] if fields else "", "value": "",
                         "text": sentence, "fields": fields})
         return
-    for grouping in ("$and", "$group"):
-        if grouping in prop:
-            for sub in prop[grouping]:
-                _collect_props(sub, out)
-            return
     for field_name, cond in prop.items():
         if isinstance(cond, dict):
-            # $has = exact value match (categorical fields)
-            if "$has" in cond:
-                out.append({"field": field_name, "value": str(cond["$has"])})
-            # $match = text token match (Text fields)
-            elif "$match" in cond:
-                out.append({"field": field_name, "value": str(cond["$match"])})
+            # $has = exact value, $match = text token, $is / $numeric = the value
+            out.extend({"field": field_name, "value": str(value)} for value in cond.values())
         elif cond is not None:
             # v2: the proposition carries the value directly.
             out.append({"field": field_name, "value": str(cond)})
+
+
+# The operators whose value reads right after "<field> is".
+_CHIP_OPERATORS = {"$has", "$match", "$is", "$numeric"}
+
+
+def _draws_as_chips(prop: dict) -> bool:
+    """False for a comparison or a prefix: "amount is 10" would claim something else."""
+    return all(set(cond) <= _CHIP_OPERATORS for cond in prop.values() if isinstance(cond, dict))
 
 
 @dataclass
