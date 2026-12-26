@@ -42,8 +42,10 @@ export function isHiddenInPresentation(factor: WhyFactor, keepFields: readonly s
     ...(factor.field ? [{ field: factor.field, value: factor.value ?? "" }] : []),
   ];
   return propositions.some((p) => {
-    const field = stripLinkPrefix(p.field);
-    if (keepFields.includes(field)) return false;
-    return FIELDS_HIDDEN_IN_PRESENTATION.has(field) || PURE_NUMBER.test(p.value);
+    // A sentence mentions several fields; any hidden one hides it, as for a conjunction.
+    const fields = "fields" in p && p.fields ? p.fields : [p.field];
+    return fields.map(stripLinkPrefix).some(
+      (field) => !keepFields.includes(field) && (FIELDS_HIDDEN_IN_PRESENTATION.has(field) || PURE_NUMBER.test(p.value)),
+    );
   });
 }
