@@ -5,10 +5,11 @@ demos reuse it rather than copy it. No dependencies: the caller passes a
 function that sends a v2 `_query` body to Aito.
 """
 
-from aito_why.lift import MIN_ROWS, RELATE_LIMIT, as_conjunction, month_range, read_lifts, relate_query, unusual_this_month
+from aito_why.lift import (MIN_ROWS, RELATE_LIMIT, as_conjunction, month_range, month_selector, read_lifts,
+                           relate_query, unusual_this_month)
 from aito_why.forecast import seasonal_range
 from aito_why.months import cents, shift_month
 from aito_why.split import split_change
 
-__all__ = ["MIN_ROWS", "RELATE_LIMIT", "as_conjunction", "cents", "month_range", "read_lifts",
+__all__ = ["MIN_ROWS", "RELATE_LIMIT", "as_conjunction", "cents", "month_range", "month_selector", "read_lifts",
            "relate_query", "seasonal_range", "shift_month", "split_change", "unusual_this_month"]
