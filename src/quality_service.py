@@ -6,6 +6,11 @@ from src.aito_client import AitoClient, AitoError
 from src.employee_directory import resolve, tenant_employee_names
 
 
+def round_lift(lift: float, decimals: int) -> float:
+    """`decimals` decimals, or three significant digits under 0.05, so a small lift never reads as 0."""
+    return float(f"{lift:.3g}") if abs(lift) < 0.05 else round(lift, decimals)
+
+
 def compute_automation_breakdown(client: AitoClient, customer_id: str | None = None) -> dict:
     """Compute automation rate split between rules, Aito, and human."""
     try:
@@ -129,7 +134,7 @@ def compute_override_patterns(client: AitoClient, customer_id: str | None = None
                 rel = top.get("related", {})
                 driver_value = rel.get(driver_field, {}).get("$has")
                 driver_count = int(top.get("fs", {}).get("fOnCondition", 0))
-                driver_lift = round(float(top.get("lift", marginal_lift) or marginal_lift), 1)
+                driver_lift = round_lift(float(top.get("lift", marginal_lift) or marginal_lift), 1)
         except AitoError:
             pass
 
@@ -137,7 +142,7 @@ def compute_override_patterns(client: AitoClient, customer_id: str | None = None
             "corrected_to": corrected,
             "field": "gl_code",
             "count": driver_count if driver_value else count,
-            "lift": round(driver_lift if driver_value else marginal_lift, 1),
+            "lift": round_lift(driver_lift if driver_value else marginal_lift, 1),
             # input -> output shape
             "input_field": driver_field if driver_value else None,
             "input_value": driver_value,
@@ -322,7 +327,7 @@ def mine_rules_for_customer(client: AitoClient, customer_id: str, top_n: int = 8
             "support_match": f_match,
             "support_total": f_total,
             "support_ratio": round(support_ratio, 3),
-            "lift": round(top.get("lift", 0), 1),
+            "lift": round_lift(top.get("lift", 0), 1),
         })
 
         if len(rules) >= top_n:
@@ -448,7 +453,7 @@ def backfill_rule_drift(client: AitoClient, customer_id: str, weeks: int = 12) -
                 "support_match": support_match,
                 "support_total": support_total,
                 "support_ratio": round(precision, 4),
-                "lift": round(r["lift"], 1),
+                "lift": round_lift(r["lift"], 1),
                 "valid_from": valid_from,
                 "valid_to": valid_to,
                 "change_reason": "backfill",

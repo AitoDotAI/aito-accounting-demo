@@ -1,25 +1,14 @@
 "use client";
 
+import { formatLift } from "@/lib/lift-text";
+
+export { formatLift };
+
 interface LiftHintProps {
   /** Multiplier value, e.g. 38 means "38×" */
   value: number;
   /** Optional prefix text, default "lift " */
   prefix?: string;
-}
-
-/**
- * Format a lift for display. Exported because the multiplication chain in
- * WhyCards prints the same numbers as the cards above it, and two copies
- * of these rules drifted: a lift of 28.29 showed as "28×" on the card and
- * "28.3" in the chain, one line apart.
- *
- * A strong counter-evidence lift can be 3.4e-06, and toFixed(1) prints that
- * as "0.0", which reads as a broken value rather than a very small one.
- */
-export function formatLift(value: number): string {
-  if (value > 0 && value < 0.05) return "<0.05";
-  if (value < 10) return value.toFixed(1);
-  return Math.round(value).toString();
 }
 
 /**
