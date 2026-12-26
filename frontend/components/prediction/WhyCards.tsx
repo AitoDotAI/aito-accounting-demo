@@ -117,7 +117,8 @@ export default function WhyCards({
   const creditedFields = new Set<string>();
   allPatterns.forEach((f) => {
     if ((f.lift ?? 1) > 1) {
-      (f.propositions ?? []).forEach((p) => creditedFields.add(p.field));
+      // A sentence about something absent does not credit its field.
+      (f.propositions ?? []).forEach((p) => { if (!p.text) creditedFields.add(p.field); });
     }
   });
 
@@ -221,8 +222,9 @@ export default function WhyCards({
         // Only call it counter-evidence when the fields it names have not
         // already been credited above. Otherwise it is a correction term.
         const fields = (f.propositions ?? []).map((p) => p.field);
+        const sentences = (f.propositions ?? []).flatMap((p) => (p.text ? [{ field: p.field, text: p.text }] : []));
         const isCorrection =
-          lift < 1 && fields.length > 0 && fields.every((x) => creditedFields.has(x));
+          lift < 1 && sentences.length === 0 && fields.length > 0 && fields.every((x) => creditedFields.has(x));
         const negative = lift < 1 && !isCorrection;
         // Render rule: each "row" inside a pattern card corresponds to
         // one input field. Source of truth:
@@ -238,10 +240,15 @@ export default function WhyCards({
         const highlightFields = new Set((f.highlights ?? []).map((h) => h.field));
         const propsByField = new Map<string, string>();
         for (const p of f.propositions ?? []) {
-          if (highlightFields.has(p.field)) continue;
+          if (p.text || highlightFields.has(p.field)) continue;
           if (!propsByField.has(p.field)) propsByField.set(p.field, p.value);
         }
-        const rows: { field: string; render: () => React.ReactNode }[] = [
+        const rows: { field: string; sentence?: boolean; render: () => React.ReactNode }[] = [
+          ...sentences.map((s) => ({
+            field: s.field,
+            sentence: true,
+            render: () => <strong>{s.text}</strong>,
+          })),
           ...(f.highlights ?? []).map((h) => ({
             field: h.field,
             render: () => <span dangerouslySetInnerHTML={{ __html: h.html }} />,
@@ -284,6 +291,7 @@ export default function WhyCards({
                     {rows.map((r, ri) => {
                       const sep = ri === 0 ? "" : ri === rows.length - 1 ? " and " : ", ";
                       const fieldLabel = r.field.replace(/^invoice_id\./, "");
+                      if (r.sentence) return <span key={ri}>{sep}{r.render()}</span>;
                       return (
                         <span key={ri}>
                           {sep}

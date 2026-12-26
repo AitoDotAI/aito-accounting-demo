@@ -60,6 +60,10 @@ export interface WhyFactor {
 export interface WhyProposition {
   field: string;
   value: string;
+  /** Set when the proposition is not a plain "field is value" (something absent, or "A although B"): the whole sentence. */
+  text?: string;
+  /** With `text`: every field the sentence mentions. */
+  fields?: string[];
 }
 
 /** Per-field text highlight from Aito with <mark>...</mark> in the context. */

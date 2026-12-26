@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 
 from src.aito_client import AitoClient, AitoError
 from src.employee_directory import resolve, tenant_employee_names
+from src.why_reading import fields_of, is_plain, read
 
 REVIEW_THRESHOLD = 0.50
 
@@ -368,6 +369,11 @@ def _walk_why_grouped(node: dict, out: list[dict]) -> None:
                 continue
             highlights.append({"field": field, "html": html})
 
+        # A sentence already says what was matched. A highlight beside it
+        # would draw the words of an absent or either/or clause as present.
+        if not is_plain(node.get("proposition", {})):
+            highlights = []
+
         out.append({
             "type": "pattern",
             # Significant figures, not decimal places — for the same reason
@@ -402,23 +408,40 @@ def _collect_props(prop: dict, out: list[dict]) -> None:
     `$group`. Both are accepted, so one explanation UI serves both --
     without this, every v2 factor collects nothing and the popup
     silently degrades to the base rate alone.
+
+    A proposition that is not a plain statement (`$not`, `$on`, `$or`, an
+    operator not known here) becomes ONE entry whose `text` is the whole
+    sentence; see `why_reading`.
     """
     for grouping in ("$and", "$group"):
-        if grouping in prop:
+        if grouping in prop and is_plain(prop):
             for sub in prop[grouping]:
                 _collect_props(sub, out)
             return
+    if not (is_plain(prop) and _draws_as_chips(prop)):
+        scope = lambda field: field == "customer_id" or field.startswith("customer_id.")
+        fields = [f for f in fields_of(prop) if not scope(f)]
+        sentence = read(prop, skip=scope)
+        if sentence:
+            out.append({"field": fields[0] if fields else "", "value": "",
+                        "text": sentence, "fields": fields})
+        return
     for field_name, cond in prop.items():
         if isinstance(cond, dict):
-            # $has = exact value match (categorical fields)
-            if "$has" in cond:
-                out.append({"field": field_name, "value": str(cond["$has"])})
-            # $match = text token match (Text fields)
-            elif "$match" in cond:
-                out.append({"field": field_name, "value": str(cond["$match"])})
+            # $has = exact value, $match = text token, $is / $numeric = the value
+            out.extend({"field": field_name, "value": str(value)} for value in cond.values())
         elif cond is not None:
             # v2: the proposition carries the value directly.
             out.append({"field": field_name, "value": str(cond)})
+
+
+# The operators whose value reads right after "<field> is".
+_CHIP_OPERATORS = {"$has", "$match", "$is", "$numeric"}
+
+
+def _draws_as_chips(prop: dict) -> bool:
+    """False for a comparison or a prefix: "amount is 10" would claim something else."""
+    return all(set(cond) <= _CHIP_OPERATORS for cond in prop.values() if isinstance(cond, dict))
 
 
 @dataclass
