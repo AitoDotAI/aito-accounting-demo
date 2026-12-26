@@ -14,6 +14,11 @@ The engine must be on loopback (the script refuses any other URL), and only
     uv run python scripts/measure_ic_hybrid_fixture.py
     docker stop <the container id>
 
+With `--shared-services` it runs the second pre-registration
+(docs/notes/ic-hybrid-rule-errors-preregistration.md): the fixture from
+`data/generate_groups.py --shared-services`, on the seven groups fixed
+there. `--counts-only` checks the stop rule and exits without an engine.
+
 Internal, synthetic data only.
 """
 
@@ -37,6 +42,28 @@ DATA = Path(__file__).resolve().parent.parent / "data"
 BOOKS = DATA / "books"
 # The stop rule: these are the counts #97 reported. Any difference stops the run.
 EXPECTED = {"purchases": 2376, "unreferenced": 704, "ic_pairs": 3907}
+# The second pre-registration: a seeded random draw of groups, the longest
+# prefix of a shuffled list that fits the free image's 10,000 rows.
+RULE_ERRORS_SEED = 20261223
+ROW_CAP = 10_000
+# The draw amendment (2026-12-23, before any scoring): GRP-Itä, GRP-Niemi,
+# GRP-Lumi, GRP-Kotka, GRP-Vantaa, GRP-Aalto.
+RULE_ERRORS_EXPECTED = {"purchases": 2184, "unreferenced": 673, "ic_pairs": 9490}
+MIN_WRONG_PROPOSALS = 10
+
+
+def draw_groups(groups: list[dict], pair_counts: dict[str, int]) -> list[str]:
+    """The pre-registered draw: shuffle the sorted ids with the seed, keep the prefix that fits."""
+    import random
+    ids = sorted(g["group_id"] for g in groups)
+    random.Random(RULE_ERRORS_SEED).shuffle(ids)
+    drawn, total = [], 0
+    for gid in ids:
+        if total + pair_counts[gid] > ROW_CAP:
+            break
+        drawn.append(gid)
+        total += pair_counts[gid]
+    return drawn
 # As src/books_schema.py on #99, created as a collection the way #99 loads it.
 IC_PAIRS_COLUMNS = {"amount_diff": {"type": "String"}, "lag": {"type": "String"},
                     "same_kind": {"type": "String"}, "name_overlap": {"type": "String"},
@@ -72,14 +99,37 @@ def load(name: str) -> list[dict]:
     return json.load(open(BOOKS / f"{name}.json"))
 
 
-def main() -> int:
+def main(argv: list[str]) -> int:
+    rule_errors = "--shared-services" in argv
     groups, sales, purchases, pairs = (load(n) for n in ("groups", "intercompany_sales",
                                                          "intercompany_purchases", "ic_pairs"))
     names = {c["customer_id"]: c["name"] for c in json.load(open(DATA / "customers.json"))}
+    expected = EXPECTED
+    if rule_errors:
+        from data.groups_model import ic_pairs_table
+        pair_counts = {g["group_id"]: len(ic_pairs_table(
+            [s for s in sales if s["group_id"] == g["group_id"]],
+            [p for p in purchases if p["group_id"] == g["group_id"]], names)) for g in groups}
+        drawn = draw_groups(groups, pair_counts)
+        print(f"drawn (seed {RULE_ERRORS_SEED}): {drawn}", file=sys.stderr)
+        print(f"pairs per group, drawn: {sorted(pair_counts[g] for g in drawn)}; "
+              f"all 16: {sorted(pair_counts.values())}", file=sys.stderr)
+        groups = [g for g in groups if g["group_id"] in drawn]
+        sales = [s for s in sales if s["group_id"] in drawn]
+        purchases = [p for p in purchases if p["group_id"] in drawn]
+        # The app's training table, built from the drawn groups' own referenced lines.
+        pairs = ic_pairs_table(sales, purchases, names)
+        expected = RULE_ERRORS_EXPECTED
     counts = {"purchases": len(purchases), "unreferenced": sum(1 for p in purchases if not p["ic_reference"]),
               "ic_pairs": len(pairs)}
-    if counts != EXPECTED:
-        sys.exit(f"STOP: counts {counts} differ from the pre-registered {EXPECTED}; amend before scoring")
+    if expected is None:
+        sys.exit(f"STOP: no expected counts registered yet; the draw gives {counts}. "
+                 "Record them as a dated amendment before scoring.")
+    if counts != expected:
+        sys.exit(f"STOP: counts {counts} differ from the pre-registered {expected}; amend before scoring")
+    if "--counts-only" in argv:
+        print(f"counts match the pre-registration: {counts}")
+        return 0
 
     refuse_non_loopback(ENGINE)
     wait_for(ENGINE)
@@ -124,9 +174,18 @@ def main() -> int:
         "reading": ("safe on the demo's data" if not let_through or low >= 0.95
                     else "NOT safe: the gate let wrong pairs through (listed); wording back to Antti"),
     }
+    if rule_errors:
+        held = len(wrong_proposals) - len(let_through)
+        held_low = wilson(held, len(wrong_proposals))[0]
+        report["held_back_share"] = {"held": held, "of": len(wrong_proposals),
+                                     "wilson95": wilson(held, len(wrong_proposals))}
+        report["reading_held_back"] = (
+            "inconclusive: fewer than 10 wrong proposals" if len(wrong_proposals) < MIN_WRONG_PROPOSALS
+            else "the gate holds back the rule's errors on this fixture" if not let_through or held_low >= 0.90
+            else "NOT shown: the gate let wrong proposals through (listed); wording back to Antti")
     print(json.dumps(report, indent=1, ensure_ascii=False))
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))

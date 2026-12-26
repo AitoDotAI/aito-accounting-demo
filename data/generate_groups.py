@@ -3,6 +3,7 @@
 
     uv run python data/generate_books.py    # first: revenue, materials, profiles
     uv run python data/generate_groups.py   # writes data/books/groups.json, intercompany_*.json
+    uv run python data/generate_groups.py --shared-services   # draft: adds monthly recharges
 
 Reads the fixture and data/books/, writes groups and intercompany pairs,
 and prints ADR 0036's checks: the grouped share of spend against StatFin
@@ -26,7 +27,8 @@ DATA = Path(__file__).resolve().parent
 BOOKS = DATA / "books"
 
 
-def main() -> int:
+def main(argv: list[str]) -> int:
+    shared_services = "--shared-services" in argv
     customers = json.load(open(DATA / "customers.json"))
     spend = defaultdict(float)
     for inv in json.load(open(DATA / "invoices.json")):
@@ -44,7 +46,8 @@ def main() -> int:
     groups = form_groups(customers, spend)
     sales, purchases = [], []
     for g in groups:
-        s, p = intercompany_pairs(g, {m: dict(revenue[m]) for m in g["members"]}, industries, materials, names)
+        s, p = intercompany_pairs(g, {m: dict(revenue[m]) for m in g["members"]}, industries, materials, names,
+                                  shared_services=shared_services)
         sales += s
         purchases += p
 
@@ -91,4 +94,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))
