@@ -53,6 +53,11 @@ def relate_query(table: str, scope: dict, month: str, field: str, *, date_field:
     }
 
 
+def round_lift(lift: float, decimals: int) -> float:
+    """`decimals` decimals, or three significant digits under 0.05, so a small lift never reads as 0."""
+    return float(f"{lift:.3g}") if abs(lift) < 0.05 else round(lift, decimals)
+
+
 def read_lifts(response: dict, field: str) -> dict:
     """Each related value's lift, with how many of the month's rows carry it."""
     lifts = {}
@@ -62,7 +67,7 @@ def read_lifts(response: dict, field: str) -> dict:
         if isinstance(value, dict):
             value = value["$has"]
         lifts[value] = {
-            "lift": round(hit["lift"], 2),
+            "lift": round_lift(hit["lift"], 2),
             "in_month": int(hit["fs"]["fOnCondition"]),
             "rows_in_month": int(hit["fs"]["fCondition"]),
         }
