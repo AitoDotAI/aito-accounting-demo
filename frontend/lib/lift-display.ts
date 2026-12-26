@@ -1,3 +1,5 @@
+import { liftText } from "./lift-text.ts";
+
 // How the CFO view shows a `_relate` lift in "Unusual this month".
 //
 // Antti, 23.12.2026: a lift will count as unusual when its 95% interval
@@ -14,5 +16,5 @@ export function isNearOne(lift: number): boolean {
 // Two decimals, as the backend rounds the lift: to one decimal a lift of
 // 0.78 read "×0.8", the band's edge, while being shown bold as outside it.
 export function liftLabel(lift: number): string {
-  return `×${lift.toFixed(2)}`;
+  return `×${liftText(lift, 2)}`;
 }

@@ -65,3 +65,11 @@ def test_at_the_floor_one_query_is_sent_and_its_lifts_returned():
     assert sent == [relate_query("invoices", SCOPE, "2026-03", "vendor", date_field="invoice_date")]
     assert result == {"lifts": {"A": {"lift": 2.0, "in_month": 10, "rows_in_month": 40}},
                       "too_few_rows": False, "min_rows": MIN_ROWS}
+
+
+def test_a_small_lift_keeps_significant_digits():
+    response = {"hits": [hit("A", 0.00043219), hit("B", 0.004, on=0.0)]}
+
+    lifts = read_lifts(response, "vendor")
+
+    assert [lifts["A"]["lift"], lifts["B"]["lift"]] == [0.000432, 0.004]

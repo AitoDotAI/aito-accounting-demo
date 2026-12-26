@@ -20,3 +20,8 @@ test("a lift is shown to two decimals, so one just outside the band does not rea
   assert.equal(liftLabel(1.2), "×1.20");
   assert.equal(liftLabel(5.686), "×5.69");
 });
+
+// ×0.0040 to two decimals was "×0.00".
+test("a very small lift does not read as zero", () => {
+  assert.equal(liftLabel(0.004), "×0.0040");
+});
